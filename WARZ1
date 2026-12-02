@@ -1,0 +1,1009 @@
+--[[
+    ╔══════════════════════════════════════════════════════════════╗
+    ║                    SMART ESP & NO RECOIL                     ║
+    ║          มองกรอบ | หลอดเลือด | ระยะห่าง | ลดแรงดีด           ║
+    ║                                                              ║
+    ║  วิธีใช้:                                                    ║
+    ║    1. ใส่ไว้ใน StarterPlayerScripts หรือ LocalScript          ║
+    ║    2. กด Right Shift เพื่อเปิด/ปิด GUI                       ║
+    ║    3. กด Right Control เพื่อเปิด/ปิด ESP ทั้งหมด            ║
+    ╚══════════════════════════════════════════════════════════════╝
+]]
+
+local Players           = game:GetService("Players")
+local RunService        = game:GetService("RunService")
+local UserInputService  = game:GetService("UserInputService")
+local TweenService      = game:GetService("TweenService")
+local CoreGui           = game:GetService("CoreGui")
+local Workspace         = game:GetService("Workspace")
+local Camera            = Workspace.CurrentCamera
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ══════════════════════════════════════════════════════════════
+--  ⚙️ SETTINGS
+-- ══════════════════════════════════════════════════════════════
+
+local Settings = {
+    -- ESP
+    ESP_Enabled      = true,
+    ESP_Box          = true,
+    ESP_Health       = true,
+    ESP_Distance     = true,
+    ESP_Name         = false,
+    ESP_Chams        = false,
+    ESP_TeamCheck    = true,
+    ESP_MaxDistance  = 500,
+
+    -- Box
+    Box_Color        = Color3.fromRGB(255, 61, 78),
+    Box_Thickness    = 1.5,
+    Box_Transparency = 0.2,
+
+    -- Health
+    Health_Width     = 3,
+    Health_Height    = 0,       -- 0 = auto ตามกรอบ
+    Health_Pos       = "Left",  -- "Left" | "Right" | "Top" | "Bottom"
+
+    -- Distance
+    Distance_Color   = Color3.fromRGB(255, 255, 255),
+    Distance_Size    = 13,
+    Distance_Pos     = "Bottom", -- "Top" | "Bottom" | "Mouse"
+
+    -- Chams
+    Chams_Color      = Color3.fromRGB(255, 61, 78),
+    Chams_Transparency = 0.5,
+
+    -- No Recoil
+    NoRecoil         = true,
+    Recoil_Reduction = 100,      -- % (0-100)
+
+    -- GUI
+    GUI_Visible      = true,
+}
+
+-- ══════════════════════════════════════════════════════════════
+--  🎨 THEME
+-- ══════════════════════════════════════════════════════════════
+
+local Theme = {
+    BG          = Color3.fromRGB(14, 14, 16),
+    BG_Second   = Color3.fromRGB(22, 22, 26),
+    BG_Hover    = Color3.fromRGB(30, 30, 36),
+    Accent      = Color3.fromRGB(255, 61, 78),
+    Accent2     = Color3.fromRGB(120, 206, 128),
+    Text        = Color3.fromRGB(241, 241, 245),
+    Text_Dim    = Color3.fromRGB(140, 140, 150),
+    Toggle_On   = Color3.fromRGB(120, 206, 128),
+    Toggle_Off  = Color3.fromRGB(60, 60, 68),
+    Slider_BG   = Color3.fromRGB(38, 38, 44),
+    Slider_Fill = Color3.fromRGB(255, 61, 78),
+    Stroke      = Color3.fromRGB(60, 60, 70),
+}
+
+-- ══════════════════════════════════════════════════════════════
+--  🛡️ PROTECT GUI
+-- ══════════════════════════════════════════════════════════════
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SmartESP"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder = 999
+
+local guiParent = (gethui and gethui()) or CoreGui
+pcall(function() ScreenGui.Parent = guiParent end)
+if not ScreenGui.Parent then ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+
+-- ══════════════════════════════════════════════════════════════
+--  🔧 UTILITY
+-- ══════════════════════════════════════════════════════════════
+
+local function Tween(obj, time, props)
+    TweenService:Create(obj, TweenInfo.new(time, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
+end
+
+local function Round(num, dec)
+    local mult = 10 ^ (dec or 0)
+    return math.floor(num * mult + 0.5) / mult
+end
+
+local function FormatDist(studs)
+    if studs >= 1000 then
+        return string.format("%.1fkm", studs / 1000)
+    end
+    return string.format("%dm", math.floor(studs))
+end
+
+local function IsTeammate(player)
+    if not Settings.ESP_TeamCheck then return false end
+    if player == LocalPlayer then return true end
+    local lpTeam = LocalPlayer.Team
+    local pTeam = player.Team
+    if lpTeam and pTeam then return lpTeam == pTeam end
+    return false
+end
+
+local function GetHealthColor(hp, maxHp)
+    local ratio = math.clamp(hp / maxHp, 0, 1)
+    return Color3.fromRGB(
+        math.floor(255 * (1 - ratio)),
+        math.floor(255 * ratio),
+        50
+    )
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  🎯 ESP DRAWING
+-- ══════════════════════════════════════════════════════════════
+
+local ESPObjects = {}
+
+local function CreateDrawing(class, props)
+    local d = Drawing.new(class)
+    for k, v in pairs(props) do d[k] = v end
+    return d
+end
+
+local function CreateESP(player)
+    if ESPObjects[player] then return end
+
+    local esp = {
+        BoxOutline = CreateDrawing("Square", {Thickness = Settings.Box_Thickness + 1, Transparency = 1, Color = Color3.new(0,0,0), Filled = false, Visible = false}),
+        Box        = CreateDrawing("Square", {Thickness = Settings.Box_Thickness, Transparency = Settings.Box_Transparency, Color = Settings.Box_Color, Filled = false, Visible = false}),
+
+        HealthBG   = CreateDrawing("Square", {Thickness = 1, Transparency = 0.5, Color = Color3.new(0,0,0), Filled = true, Visible = false}),
+        HealthBar  = CreateDrawing("Square", {Thickness = 1, Transparency = 0.1, Color = Color3.fromRGB(0,255,0), Filled = true, Visible = false}),
+
+        NameText   = CreateDrawing("Text", {Size = 13, Center = true, Outline = true, OutlineColor = Color3.new(0,0,0), Color = Color3.new(1,1,1), Visible = false}),
+        DistText   = CreateDrawing("Text", {Size = Settings.Distance_Size, Center = true, Outline = true, OutlineColor = Color3.new(0,0,0), Color = Settings.Distance_Color, Visible = false}),
+
+        Chams      = nil,
+        Connection = nil,
+    }
+
+    ESPObjects[player] = esp
+end
+
+local function RemoveESP(player)
+    local esp = ESPObjects[player]
+    if not esp then return end
+    for _, v in pairs(esp) do
+        if typeof(v) == "Instance" then pcall(function() v:Destroy() end)
+        elseif typeof(v) == "table" and v.Remove then pcall(function() v:Remove() end)
+        end
+    end
+    ESPObjects[player] = nil
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  👁️ CHAMS
+-- ══════════════════════════════════════════════════════════════
+
+local function ApplyChams(player, esp)
+    if not Settings.ESP_Chams then
+        if esp.Chams then
+            for _, h in pairs(esp.Chams) do pcall(function() h:Destroy() end) end
+            esp.Chams = nil
+        end
+        return
+    end
+
+    local char = player.Character
+    if not char then return end
+
+    if not esp.Chams then
+        esp.Chams = {}
+        for _, part in pairs(char:GetDescendants()) do
+            if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                local h = Instance.new("Highlight")
+                h.FillColor = Settings.Chams_Color
+                h.OutlineColor = Settings.Chams_Color
+                h.FillTransparency = Settings.Chams_Transparency
+                h.OutlineTransparency = 0.3
+                h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                h.Adornee = part
+                h.Parent = part
+                table.insert(esp.Chams, h)
+            end
+        end
+    end
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  📐 ESP UPDATE LOOP
+-- ══════════════════════════════════════════════════════════════
+
+local function UpdateESP()
+    for player, esp in pairs(ESPObjects) do
+        local show = Settings.ESP_Enabled
+            and player ~= LocalPlayer
+            and not IsTeammate(player)
+            and player.Character
+            and player.Character:FindFirstChild("HumanoidRootPart")
+            and player.Character:FindFirstChild("Head")
+            and player.Character:FindFirstChild("Humanoid")
+            and player.Character.Humanoid.Health > 0
+
+        if show then
+            local hrp = player.Character.HumanoidRootPart
+            local head = player.Character.Head
+            local humanoid = player.Character.Humanoid
+            local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position)
+            local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+
+            if onScreen and dist <= Settings.ESP_MaxDistance then
+                local headPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.6, 0))
+                local legPos  = Camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3, 0))
+
+                local height = math.abs(headPos.Y - legPos.Y)
+                local width  = height * 0.55
+
+                local x = pos.X - width / 2
+                local y = headPos.Y
+
+                -- Box
+                if Settings.ESP_Box then
+                    esp.Box.Size = Vector2.new(width, height)
+                    esp.Box.Position = Vector2.new(x, y)
+                    esp.Box.Color = Settings.Box_Color
+                    esp.Box.Thickness = Settings.Box_Thickness
+                    esp.Box.Visible = true
+
+                    esp.BoxOutline.Size = Vector2.new(width, height)
+                    esp.BoxOutline.Position = Vector2.new(x, y)
+                    esp.BoxOutline.Thickness = Settings.Box_Thickness + 1.5
+                    esp.BoxOutline.Visible = true
+                else
+                    esp.Box.Visible = false
+                    esp.BoxOutline.Visible = false
+                end
+
+                -- Health Bar
+                if Settings.ESP_Health then
+                    local hpRatio = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+                    local barH = Settings.Health_Height > 0 and Settings.Health_Height or height
+                    local barW = Settings.Health_Width
+                    local hpColor = GetHealthColor(humanoid.Health, humanoid.MaxHealth)
+
+                    local bx, by
+                    if Settings.Health_Pos == "Left" then
+                        bx = x - barW - 4
+                        by = y
+                    elseif Settings.Health_Pos == "Right" then
+                        bx = x + width + 4
+                        by = y
+                    elseif Settings.Health_Pos == "Top" then
+                        bx = x
+                        by = y - 8
+                        barW = width
+                        barH = 4
+                    else -- Bottom
+                        bx = x
+                        by = y + height + 4
+                        barW = width
+                        barH = 4
+                    end
+
+                    esp.HealthBG.Size = Vector2.new(barW, barH)
+                    esp.HealthBG.Position = Vector2.new(bx, by)
+                    esp.HealthBG.Visible = true
+
+                    esp.HealthBar.Size = Vector2.new(
+                        Settings.Health_Pos == "Top" or Settings.Health_Pos == "Bottom"
+                            and barW * hpRatio
+                            or barW,
+                        Settings.Health_Pos == "Top" or Settings.Health_Pos == "Bottom"
+                            and barH
+                            or barH * hpRatio
+                    )
+                    esp.HealthBar.Position = Vector2.new(bx, by + (barH - esp.HealthBar.Size.Y))
+                    esp.HealthBar.Color = hpColor
+                    esp.HealthBar.Visible = true
+                else
+                    esp.HealthBG.Visible = false
+                    esp.HealthBar.Visible = false
+                end
+
+                -- Name
+                if Settings.ESP_Name then
+                    esp.NameText.Text = player.DisplayName ~= player.Name
+                        and player.DisplayName .. " (@" .. player.Name .. ")"
+                        or player.Name
+                    esp.NameText.Position = Vector2.new(pos.X, y - 18)
+                    esp.NameText.Size = 13
+                    esp.NameText.Visible = true
+                else
+                    esp.NameText.Visible = false
+                end
+
+                -- Distance
+                if Settings.ESP_Distance then
+                    esp.DistText.Text = FormatDist(dist)
+                    esp.DistText.Size = Settings.Distance_Size
+                    esp.DistText.Color = Settings.Distance_Color
+
+                    if Settings.Distance_Pos == "Top" then
+                        esp.DistText.Position = Vector2.new(pos.X, y - (Settings.ESP_Name and 34 or 18))
+                    elseif Settings.Distance_Pos == "Mouse" then
+                        local m = UserInputService:GetMouseLocation()
+                        esp.DistText.Position = Vector2.new(m.X + 15, m.Y - 8)
+                    else -- Bottom
+                        esp.DistText.Position = Vector2.new(pos.X, y + height + 6)
+                    end
+                    esp.DistText.Visible = true
+                else
+                    esp.DistText.Visible = false
+                end
+
+                -- Chams
+                ApplyChams(player, esp)
+
+            else
+                -- Off screen
+                for _, d in pairs({esp.Box, esp.BoxOutline, esp.HealthBG, esp.HealthBar, esp.NameText, esp.DistText}) do
+                    d.Visible = false
+                end
+            end
+        else
+            -- Hidden
+            for _, d in pairs({esp.Box, esp.BoxOutline, esp.HealthBG, esp.HealthBar, esp.NameText, esp.DistText}) do
+                d.Visible = false
+            end
+            if esp.Chams then
+                for _, h in pairs(esp.Chams) do pcall(function() h.Enabled = false end) end
+            end
+        end
+    end
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  🔫 NO RECOIL
+-- ══════════════════════════════════════════════════════════════
+
+local RecoilConnection = nil
+local OriginalCameraOffset = nil
+
+local function ApplyNoRecoil()
+    if Settings.NoRecoil and not RecoilConnection then
+        local lastCF = Camera.CFrame
+        RecoilConnection = RunService.RenderStepped:Connect(function()
+            if Settings.NoRecoil then
+                local reduction = Settings.Recoil_Reduction / 100
+                local currentCF = Camera.CFrame
+                local delta = currentCF:ToObjectSpace(lastCF)
+                local pos = delta.Position
+                local rotX, rotY, rotZ = delta:ToEulerAnglesYXZ()
+
+                rotX = rotX * (1 - reduction)
+                rotY = rotY * (1 - reduction)
+                rotZ = rotZ * (1 - reduction)
+
+                Camera.CFrame = lastCF * CFrame.new(pos) * CFrame.Angles(rotX, rotY, rotZ)
+            end
+            lastCF = Camera.CFrame
+        end)
+    elseif not Settings.NoRecoil and RecoilConnection then
+        RecoilConnection:Disconnect()
+        RecoilConnection = nil
+    end
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  🖥️ GUI BUILD
+-- ══════════════════════════════════════════════════════════════
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 280, 0, 0)
+MainFrame.Position = UDim2.new(0, 20, 0.5, -200)
+MainFrame.BackgroundColor3 = Theme.BG
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local UICorner_Main = Instance.new("UICorner")
+UICorner_Main.CornerRadius = UDim.new(0, 10)
+UICorner_Main.Parent = MainFrame
+
+local UIStroke_Main = Instance.new("UIStroke")
+UIStroke_Main.Color = Theme.Stroke
+UIStroke_Main.Thickness = 1
+UIStroke_Main.Transparency = 0.5
+UIStroke_Main.Parent = MainFrame
+
+-- ─── Header ───
+local Header = Instance.new("Frame")
+Header.Name = "Header"
+Header.Size = UDim2.new(1, 0, 0, 42)
+Header.BackgroundColor3 = Theme.BG_Second
+Header.BorderSizePixel = 0
+Header.Parent = MainFrame
+
+local HeaderCorner = Instance.new("UICorner")
+HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.Parent = Header
+
+local HeaderFix = Instance.new("Frame")
+HeaderFix.Size = UDim2.new(1, 0, 0, 10)
+HeaderFix.Position = UDim2.new(0, 0, 1, -10)
+HeaderFix.BackgroundColor3 = Theme.BG_Second
+HeaderFix.BorderSizePixel = 0
+HeaderFix.Parent = Header
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -50, 1, 0)
+TitleLabel.Position = UDim2.new(0, 14, 0, 0)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "⚡ SMART ESP"
+TitleLabel.TextColor3 = Theme.Text
+TitleLabel.TextSize = 16
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = Header
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 30, 0, 30)
+CloseBtn.Position = UDim2.new(1, -36, 0.5, -15)
+CloseBtn.BackgroundColor3 = Theme.BG_Hover
+CloseBtn.Text = "×"
+CloseBtn.TextColor3 = Theme.Text_Dim
+CloseBtn.TextSize = 20
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.BorderSizePixel = 0
+CloseBtn.Parent = Header
+
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 6)
+CloseCorner.Parent = CloseBtn
+
+-- ─── Content ───
+local Content = Instance.new("ScrollingFrame")
+Content.Name = "Content"
+Content.Size = UDim2.new(1, -16, 1, -50)
+Content.Position = UDim2.new(0, 8, 0, 46)
+Content.BackgroundTransparency = 1
+Content.BorderSizePixel = 0
+Content.ScrollBarThickness = 3
+Content.ScrollBarImageColor3 = Theme.Stroke
+Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Content.CanvasSize = UDim2.new(0, 0, 0, 0)
+Content.Parent = MainFrame
+
+local UIList = Instance.new("UIListLayout")
+UIList.SortOrder = Enum.SortOrder.LayoutOrder
+UIList.Padding = UDim.new(0, 4)
+UIList.Parent = Content
+
+-- ─── Section Creator ───
+local function CreateSection(text)
+    local sec = Instance.new("TextLabel")
+    sec.Size = UDim2.new(1, 0, 0, 24)
+    sec.BackgroundTransparency = 1
+    sec.Text = "  " .. text
+    sec.TextColor3 = Theme.Accent
+    sec.TextSize = 12
+    sec.Font = Enum.Font.GothamBold
+    sec.TextXAlignment = Enum.TextXAlignment.Left
+    sec.LayoutOrder = #Content:GetChildren()
+    sec.Parent = Content
+    return sec
+end
+
+-- ─── Toggle Creator ───
+local function CreateToggle(text, settingKey, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = Theme.BG_Second
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.LayoutOrder = #Content:GetChildren()
+    btn.Parent = Content
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = btn
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -60, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Theme.Text
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = btn
+
+    local toggleBG = Instance.new("Frame")
+    toggleBG.Size = UDim2.new(0, 36, 0, 20)
+    toggleBG.Position = UDim2.new(1, -46, 0.5, -10)
+    toggleBG.BackgroundColor3 = Settings[settingKey] and Theme.Toggle_On or Theme.Toggle_Off
+    toggleBG.BorderSizePixel = 0
+    toggleBG.Parent = btn
+
+    local tCorner = Instance.new("UICorner")
+    tCorner.CornerRadius = UDim.new(1, 0)
+    tCorner.Parent = toggleBG
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = Settings[settingKey] and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.Parent = toggleBG
+
+    local kCorner = Instance.new("UICorner")
+    kCorner.CornerRadius = UDim.new(1, 0)
+    kCorner.Parent = knob
+
+    local function UpdateToggle()
+        local on = Settings[settingKey]
+        Tween(toggleBG, 0.2, {BackgroundColor3 = on and Theme.Toggle_On or Theme.Toggle_Off})
+        Tween(knob, 0.2, {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)})
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        Settings[settingKey] = not Settings[settingKey]
+        UpdateToggle()
+        if callback then callback(Settings[settingKey]) end
+    end)
+
+    btn.MouseEnter:Connect(function() Tween(btn, 0.15, {BackgroundColor3 = Theme.BG_Hover}) end)
+    btn.MouseLeave:Connect(function() Tween(btn, 0.15, {BackgroundColor3 = Theme.BG_Second}) end)
+
+    return btn
+end
+
+-- ─── Slider Creator ───
+local function CreateSlider(text, settingKey, min, max, suffix, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 48)
+    frame.BackgroundColor3 = Theme.BG_Second
+    frame.BorderSizePixel = 0
+    frame.LayoutOrder = #Content:GetChildren()
+    frame.Parent = Content
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.6, 0, 0, 22)
+    label.Position = UDim2.new(0, 10, 0, 4)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Theme.Text
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+
+    local valueLabel = Instance.new("TextLabel")
+    valueLabel.Size = UDim2.new(0.35, -10, 0, 22)
+    valueLabel.Position = UDim2.new(0.65, 0, 0, 4)
+    valueLabel.BackgroundTransparency = 1
+    valueLabel.Text = tostring(Settings[settingKey]) .. (suffix or "")
+    valueLabel.TextColor3 = Theme.Accent
+    valueLabel.TextSize = 13
+    valueLabel.Font = Enum.Font.GothamBold
+    valueLabel.TextXAlignment = Enum.TextXAlignment.Right
+    valueLabel.Parent = frame
+
+    local sliderBG = Instance.new("Frame")
+    sliderBG.Size = UDim2.new(1, -20, 0, 6)
+    sliderBG.Position = UDim2.new(0, 10, 0, 32)
+    sliderBG.BackgroundColor3 = Theme.Slider_BG
+    sliderBG.BorderSizePixel = 0
+    sliderBG.Parent = frame
+
+    local sCorner = Instance.new("UICorner")
+    sCorner.CornerRadius = UDim.new(1, 0)
+    sCorner.Parent = sliderBG
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((Settings[settingKey] - min) / (max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Theme.Slider_Fill
+    fill.BorderSizePixel = 0
+    fill.Parent = sliderBG
+
+    local fCorner = Instance.new("UICorner")
+    fCorner.CornerRadius = UDim.new(1, 0)
+    fCorner.Parent = fill
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 14, 0, 14)
+    knob.Position = UDim2.new((Settings[settingKey] - min) / (max - min), -7, 0.5, -7)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.Parent = sliderBG
+
+    local kCorner = Instance.new("UICorner")
+    kCorner.CornerRadius = UDim.new(1, 0)
+    kCorner.Parent = knob
+
+    local dragging = false
+
+    local function UpdateSlider(input)
+        local relative = math.clamp((input.Position.X - sliderBG.AbsolutePosition.X) / sliderBG.AbsoluteSize.X, 0, 1)
+        local value = math.floor(min + (max - min) * relative + 0.5)
+        Settings[settingKey] = value
+        valueLabel.Text = tostring(value) .. (suffix or "")
+        Tween(fill, 0.1, {Size = UDim2.new(relative, 0, 1, 0)})
+        Tween(knob, 0.1, {Position = UDim2.new(relative, -7, 0.5, -7)})
+        if callback then callback(value) end
+    end
+
+    sliderBG.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            UpdateSlider(input)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            UpdateSlider(input)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    return frame
+end
+
+-- ─── Dropdown Creator ───
+local function CreateDropdown(text, settingKey, options, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 32)
+    frame.BackgroundColor3 = Theme.BG_Second
+    frame.BorderSizePixel = 0
+    frame.LayoutOrder = #Content:GetChildren()
+    frame.ClipsDescendants = true
+    frame.Parent = Content
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.5, 0, 0, 32)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Theme.Text
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+
+    local selectedLabel = Instance.new("TextLabel")
+    selectedLabel.Size = UDim2.new(0.4, -10, 0, 32)
+    selectedLabel.Position = UDim2.new(0.6, 0, 0, 0)
+    selectedLabel.BackgroundTransparency = 1
+    selectedLabel.Text = tostring(Settings[settingKey])
+    selectedLabel.TextColor3 = Theme.Accent
+    selectedLabel.TextSize = 13
+    selectedLabel.Font = Enum.Font.GothamBold
+    selectedLabel.TextXAlignment = Enum.TextXAlignment.Right
+    selectedLabel.Parent = frame
+
+    local arrow = Instance.new("TextLabel")
+    arrow.Size = UDim2.new(0, 20, 0, 32)
+    arrow.Position = UDim2.new(1, -24, 0, 0)
+    arrow.BackgroundTransparency = 1
+    arrow.Text = "▼"
+    arrow.TextColor3 = Theme.Text_Dim
+    arrow.TextSize = 10
+    arrow.Parent = frame
+
+    local optionList = Instance.new("Frame")
+    optionList.Size = UDim2.new(1, 0, 0, #options * 26)
+    optionList.Position = UDim2.new(0, 0, 0, 32)
+    optionList.BackgroundColor3 = Theme.BG_Hover
+    optionList.BorderSizePixel = 0
+    optionList.Parent = frame
+
+    local listCorner = Instance.new("UICorner")
+    listCorner.CornerRadius = UDim.new(0, 6)
+    listCorner.Parent = optionList
+
+    local expanded = false
+
+    for i, opt in pairs(options) do
+        local optBtn = Instance.new("TextButton")
+        optBtn.Size = UDim2.new(1, 0, 0, 26)
+        optBtn.Position = UDim2.new(0, 0, 0, (i-1) * 26)
+        optBtn.BackgroundTransparency = 1
+        optBtn.Text = "    " .. tostring(opt)
+        optBtn.TextColor3 = Theme.Text_Dim
+        optBtn.TextSize = 12
+        optBtn.Font = Enum.Font.GothamMedium
+        optBtn.TextXAlignment = Enum.TextXAlignment.Left
+        optBtn.Parent = optionList
+
+        optBtn.MouseButton1Click:Connect(function()
+            Settings[settingKey] = opt
+            selectedLabel.Text = tostring(opt)
+            expanded = false
+            Tween(frame, 0.2, {Size = UDim2.new(1, 0, 0, 32)})
+            arrow.Text = "▼"
+            if callback then callback(opt) end
+        end)
+
+        optBtn.MouseEnter:Connect(function()
+            optBtn.TextColor3 = Theme.Text
+            optBtn.BackgroundTransparency = 0.7
+            optBtn.BackgroundColor3 = Theme.Accent
+        end)
+        optBtn.MouseLeave:Connect(function()
+            optBtn.TextColor3 = Theme.Text_Dim
+            optBtn.BackgroundTransparency = 1
+        end)
+    end
+
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            expanded = not expanded
+            Tween(frame, 0.25, {
+                Size = expanded and UDim2.new(1, 0, 0, 32 + #options * 26) or UDim2.new(1, 0, 0, 32)
+            })
+            arrow.Text = expanded and "▲" or "▼"
+        end
+    end)
+
+    return frame
+end
+
+-- ─── Color Picker (Simple) ───
+local function CreateColorPicker(text, settingKey)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 32)
+    frame.BackgroundColor3 = Theme.BG_Second
+    frame.BorderSizePixel = 0
+    frame.LayoutOrder = #Content:GetChildren()
+    frame.ClipsDescendants = true
+    frame.Parent = Content
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = frame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.6, 0, 0, 32)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = Theme.Text
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = frame
+
+    local colorPreview = Instance.new("Frame")
+    colorPreview.Size = UDim2.new(0, 50, 0, 20)
+    colorPreview.Position = UDim2.new(1, -60, 0.5, -10)
+    colorPreview.BackgroundColor3 = Settings[settingKey]
+    colorPreview.BorderSizePixel = 0
+    colorPreview.Parent = frame
+
+    local cpCorner = Instance.new("UICorner")
+    cpCorner.CornerRadius = UDim.new(0, 4)
+    cpCorner.Parent = colorPreview
+
+    local presetColors = {
+        Color3.fromRGB(255, 61, 78),   -- แดง
+        Color3.fromRGB(120, 206, 128), -- เขียว
+        Color3.fromRGB(90, 160, 255),  -- ฟ้า
+        Color3.fromRGB(255, 211, 107), -- เหลือง
+        Color3.fromRGB(255, 255, 255), -- ขาว
+        Color3.fromRGB(255, 100, 255), -- ชมพู
+        Color3.fromRGB(255, 150, 50),  -- ส้ม
+        Color3.fromRGB(150, 100, 255), -- ม่วง
+    }
+
+    local pickerArea = Instance.new("Frame")
+    pickerArea.Size = UDim2.new(1, 0, 0, 36)
+    pickerArea.Position = UDim2.new(0, 0, 0, 32)
+    pickerArea.BackgroundColor3 = Theme.BG_Hover
+    pickerArea.BorderSizePixel = 0
+    pickerArea.Parent = frame
+
+    local expanded = false
+
+    for i, clr in pairs(presetColors) do
+        local swatch = Instance.new("TextButton")
+        swatch.Size = UDim2.new(0, 24, 0, 24)
+        swatch.Position = UDim2.new(0, 8 + (i-1) * 32, 0, 6)
+        swatch.BackgroundColor3 = clr
+        swatch.BorderSizePixel = 0
+        swatch.Text = ""
+        swatch.Parent = pickerArea
+
+        local sCorner = Instance.new("UICorner")
+        sCorner.CornerRadius = UDim.new(0, 4)
+        sCorner.Parent = swatch
+
+        swatch.MouseButton1Click:Connect(function()
+            Settings[settingKey] = clr
+            colorPreview.BackgroundColor3 = clr
+            expanded = false
+            Tween(frame, 0.2, {Size = UDim2.new(1, 0, 0, 32)})
+        end)
+    end
+
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local inPicker = false
+            for _, child in pairs(pickerArea:GetChildren()) do
+                if child:IsA("TextButton") then
+                    local absPos = child.AbsolutePosition
+                    local absSize = child.AbsoluteSize
+                    local mousePos = UserInputService:GetMouseLocation()
+                    if mousePos.X >= absPos.X and mousePos.X <= absPos.X + absSize.X
+                        and mousePos.Y >= absPos.Y and mousePos.Y <= absPos.Y + absSize.Y then
+                        inPicker = true
+                        break
+                    end
+                end
+            end
+            if not inPicker then
+                expanded = not expanded
+                Tween(frame, 0.25, {
+                    Size = expanded and UDim2.new(1, 0, 0, 68) or UDim2.new(1, 0, 0, 32)
+                })
+            end
+        end
+    end)
+
+    return frame
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  🏗️ BUILD GUI CONTENT
+-- ══════════════════════════════════════════════════════════════
+
+CreateSection("🔫 ESP หลัก")
+CreateToggle("✦ เปิด ESP ทั้งหมด", "ESP_Enabled")
+CreateToggle("✦ กรอบ (Box)", "ESP_Box")
+CreateToggle("✦ หลอดเลือด (Health)", "ESP_Health")
+CreateToggle("✦ ระยะห่าง (Distance)", "ESP_Distance")
+CreateToggle("✦ ชื่อผู้เล่น", "ESP_Name")
+CreateToggle("✦ Chams (มองทะลุ)", "ESP_Chams")
+CreateToggle("✦ ไม่แสดงเพื่อนร่วมทีม", "ESP_TeamCheck")
+
+CreateSection("📏 ระยะห่าง")
+CreateSlider("ระยะสูงสุด", "ESP_MaxDistance", 50, 2000, "m")
+
+CreateSection("🎨 สีกรอบ")
+CreateColorPicker("สีกรอบ (Box)", "Box_Color")
+
+CreateSection("❤️ หลอดเลือด")
+CreateDropdown("ตำแหน่งหลอดเลือด", "Health_Pos", {"Left", "Right", "Top", "Bottom"})
+CreateSlider("ความหนาหลอด", "Health_Width", 2, 8, "px")
+
+CreateSection("📐 ระยะห่าง (ตัวอักษร)")
+CreateDropdown("ตำแหน่งตัวเลข", "Distance_Pos", {"Top", "Bottom", "Mouse"})
+CreateSlider("ขนาดตัวอักษร", "Distance_Size", 10, 24, "px")
+
+CreateSection("🔫 ลดแรงดีด")
+CreateToggle("✦ No Recoil", "NoRecoil", function(val) ApplyNoRecoil() end)
+CreateSlider("ลดแรงดีด %", "Recoil_Reduction", 0, 100, "%")
+
+CreateSection("ℹ️ ข้อมูล")
+local InfoLabel = Instance.new("TextLabel")
+InfoLabel.Size = UDim2.new(1, 0, 0, 60)
+InfoLabel.BackgroundTransparency = 1
+InfoLabel.Text = "Right Shift = เปิด/ปิด GUI\nRight Ctrl = เปิด/ปิด ESP\nลาก Header เพื่อย้ายตำแหน่ง"
+InfoLabel.TextColor3 = Theme.Text_Dim
+InfoLabel.TextSize = 11
+InfoLabel.Font = Enum.Font.GothamMedium
+InfoLabel.TextWrapped = true
+InfoLabel.TextXAlignment = Enum.TextXAlignment.Left
+InfoLabel.TextYAlignment = Enum.TextYAlignment.Top
+InfoLabel.LayoutOrder = #Content:GetChildren()
+InfoLabel.Parent = Content
+
+-- ══════════════════════════════════════════════════════════════
+--  📏 AUTO RESIZE
+-- ══════════════════════════════════════════════════════════════
+
+local function UpdateFrameSize()
+    local contentHeight = UIList.AbsoluteContentSize.Y
+    local targetHeight = math.clamp(contentHeight + 52, 100, 500)
+    Tween(MainFrame, 0.3, {Size = UDim2.new(0, 280, 0, targetHeight)})
+end
+
+UIList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(UpdateFrameSize)
+task.delay(0.1, UpdateFrameSize)
+
+-- ══════════════════════════════════════════════════════════════
+--  🔘 GUI TOGGLE
+-- ══════════════════════════════════════════════════════════════
+
+local guiVisible = true
+
+local function ToggleGUI()
+    guiVisible = not guiVisible
+    if guiVisible then
+        MainFrame.Visible = true
+        MainFrame.Size = UDim2.new(0, 280, 0, 0)
+        UpdateFrameSize()
+    else
+        Tween(MainFrame, 0.2, {Size = UDim2.new(0, 280, 0, 0)})
+        task.delay(0.2, function() MainFrame.Visible = false end)
+    end
+end
+
+CloseBtn.MouseButton1Click:Connect(ToggleGUI)
+
+CloseBtn.MouseEnter:Connect(function()
+    Tween(CloseBtn, 0.15, {BackgroundColor3 = Theme.Accent, TextColor3 = Color3.new(1,1,1)})
+end)
+CloseBtn.MouseLeave:Connect(function()
+    Tween(CloseBtn, 0.15, {BackgroundColor3 = Theme.BG_Hover, TextColor3 = Theme.Text_Dim})
+end)
+
+-- ══════════════════════════════════════════════════════════════
+--  ⌨️ KEYBINDS
+-- ══════════════════════════════════════════════════════════════
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        ToggleGUI()
+    elseif input.KeyCode == Enum.KeyCode.RightControl then
+        Settings.ESP_Enabled = not Settings.ESP_Enabled
+    end
+end)
+
+-- ══════════════════════════════════════════════════════════════
+--  🔄 PLAYER EVENTS
+-- ══════════════════════════════════════════════════════════════
+
+Players.PlayerAdded:Connect(function(player)
+    CreateESP(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+    RemoveESP(player)
+end)
+
+for _, player in pairs(Players:GetPlayers()) do
+    CreateESP(player)
+end
+
+-- ══════════════════════════════════════════════════════════════
+--  🔄 ESP RENDER LOOP
+-- ══════════════════════════════════════════════════════════════
+
+RunService.RenderStepped:Connect(function()
+    UpdateESP()
+end)
+
+-- ══════════════════════════════════════════════════════════════
+--  🧹 CLEANUP
+-- ══════════════════════════════════════════════════════════════
+
+LocalPlayer.AncestorRemoved:Connect(function(ancestor)
+    if ancestor == game then
+        for player, _ in pairs(ESPObjects) do
+            RemoveESP(player)
+        end
+        if RecoilConnection then RecoilConnection:Disconnect() end
+        ScreenGui:Destroy()
+    end
+end)
+
+-- เริ่มต้น
+ApplyNoRecoil()
+
+print("✅ Smart ESP Loaded!")
+print("   Right Shift = เปิด/ปิด GUI")
+print("   Right Ctrl  = เปิด/ปิด ESP")
