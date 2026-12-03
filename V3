@@ -1,0 +1,575 @@
+--[[
+    ═══════════════════════════════════════════════════
+      WARZ ESP  (Box + หลอดเลือดเขียว + ระยะใต้เท้า + ไฮไลท์ฟ้า)
+      + กระสุนตรง (No Spread) + ลดแรงดีด/ถีบปืน
+      Mobile Friendly  |  syn.protectgui / gethui()
+    ═══════════════════════════════════════════════════
+]]
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera      = workspace.CurrentCamera
+
+--===================================================--
+--  SETTINGS
+--===================================================--
+local Settings = {
+    Box          = true,   -- กรอบสี่เหลี่ยม (ไม่มีตัวอักษรในกรอบ)
+    Health       = true,   -- หลอดเลือดสีเขียว (ไม่มี % ไม่มีชื่อ)
+    Distance     = true,   -- ตัวเลขระยะใต้เท้า
+    Highlight    = true,   -- ไฮไลท์สีฟ้า
+    Players      = true,   -- เล็งผู้เล่น
+    Zombies      = true,   -- เล็งซอมบี้
+    MaxDist      = 3000,   -- มองไกลสุด (ปรับได้ใน GUI)
+    NoSpread     = false,  -- กระสุนตรง ไม่กระจายสุ่ม
+    RecoilReduce = 70,     -- ลดแรงดีด/ถีบของปืน (%)
+}
+
+--===================================================--
+--  GUI PROTECT  (syn.protectgui / gethui)
+--===================================================--
+local gui = Instance.new("ScreenGui")
+gui.Name = "WZ_ESP_HUB"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+
+if syn and syn.protectgui then
+    pcall(syn.protectgui, gui)
+    gui.Parent = game:GetService("CoreGui")
+elseif gethui then
+    gui.Parent = gethui()
+else
+    gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+--===================================================--
+--  COLORS / HELPERS
+--===================================================--
+local BG     = Color3.fromRGB(18, 20, 26)
+local ACCENT = Color3.fromRGB(90, 200, 255)      -- ฟ้า
+local GREEN  = Color3.fromRGB(60, 220, 120)
+local TEXT   = Color3.fromRGB(235, 238, 245)
+
+local function tween(obj, t, props)
+    TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
+end
+
+local function round(obj, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r)
+    c.Parent = obj
+    return c
+end
+
+local function makeDraggable(handle, obj)
+    local dragging, startInput, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startInput = input.Position
+            startPos = obj.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - startInput
+            obj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                                     startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+--===================================================--
+--  CIRCLE BUTTON (ตอนปิด = วงกลม ลากย้ายได้)
+--===================================================--
+local circleBtn = Instance.new("TextButton")
+circleBtn.Size = UDim2.fromOffset(58, 58)
+circleBtn.Position = UDim2.new(0, 14, 0.45, 0)
+circleBtn.BackgroundColor3 = ACCENT
+circleBtn.Text = "👁"
+circleBtn.TextSize = 24
+circleBtn.Font = Enum.Font.GothamBold
+circleBtn.AutoButtonColor = false
+circleBtn.Parent = gui
+round(circleBtn, 29)
+local cStroke = Instance.new("UIStroke")
+cStroke.Color = Color3.new(1, 1, 1)
+cStroke.Transparency = 0.55
+cStroke.Thickness = 2
+cStroke.Parent = circleBtn
+local cGrad = Instance.new("UIGradient")
+cGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint(0, Color3.fromRGB(110, 215, 255)),
+    ColorSequenceKeypoint(1, Color3.fromRGB(40, 130, 235)),
+})
+cGrad.Parent = circleBtn
+makeDraggable(circleBtn, circleBtn)
+
+--===================================================--
+--  MAIN PANEL
+--===================================================--
+local PANEL_W, PANEL_H = 300, 452
+
+local panel = Instance.new("CanvasGroup")
+panel.Name = "Panel"
+panel.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
+panel.Position = UDim2.new(0, 84, 0.45, -PANEL_H / 2)
+panel.BackgroundColor3 = BG
+panel.BorderSizePixel = 0
+panel.Visible = false
+panel.GroupTransparency = 1
+panel.Parent = gui
+round(panel, 14)
+local pStroke = Instance.new("UIStroke")
+pStroke.Color = ACCENT
+pStroke.Transparency = 0.55
+pStroke.Thickness = 1.5
+pStroke.Parent = panel
+
+-- title bar (ลากย้าย panel ได้)
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 38)
+titleBar.BackgroundTransparency = 1
+titleBar.Parent = panel
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.fromOffset(14, 0)
+title.BackgroundTransparency = 1
+title.Text = "WZ  ESP  HUB"
+title.TextColor3 = ACCENT
+title.TextSize = 15
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = titleBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(26, 26)
+closeBtn.Position = UDim2.new(1, -32, 0.5, -13)
+closeBtn.BackgroundColor3 = Color3.fromRGB(45, 48, 60)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = TEXT
+closeBtn.TextSize = 13
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.AutoButtonColor = false
+closeBtn.Parent = titleBar
+round(closeBtn, 13)
+makeDraggable(titleBar, panel)
+
+-- body
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, -24, 1, -50)
+body.Position = UDim2.new(0, 12, 0, 44)
+body.BackgroundTransparency = 1
+body.Parent = panel
+local list = Instance.new("UIListLayout")
+list.Padding = UDim.new(0, 6)
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Parent = body
+
+-- open / close (ลื่น ๆ)
+local isOpen = false
+local function openPanel()
+    isOpen = true
+    panel.Visible = true
+    circleBtn.Visible = false
+    panel.Size = UDim2.fromOffset(PANEL_W, 0)
+    panel.GroupTransparency = 0
+    tween(panel, 0.32, { Size = UDim2.fromOffset(PANEL_W, PANEL_H) })
+end
+local function closePanel()
+    isOpen = false
+    local tw = TweenService:Create(panel,
+        TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+        { Size = UDim2.fromOffset(PANEL_W, 0) })
+    tw:Play()
+    tw.Completed:Connect(function()
+        panel.Visible = false
+        circleBtn.Visible = true
+    end)
+end
+circleBtn.Activated:Connect(openPanel)
+closeBtn.MouseButton1Click:Connect(closePanel)
+
+--===================================================--
+--  TOGGLE COMPONENT
+--===================================================--
+local function makeToggle(order, text, default, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 30)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = order
+    row.Parent = body
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -56, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = TEXT
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local tgl = Instance.new("TextButton")
+    tgl.Size = UDim2.fromOffset(44, 24)
+    tgl.Position = UDim2.new(1, -44, 0.5, -12)
+    tgl.BackgroundColor3 = Color3.fromRGB(45, 48, 60)
+    tgl.Text = ""
+    tgl.AutoButtonColor = false
+    tgl.Parent = row
+    round(tgl, 12)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(18, 18)
+    knob.Position = UDim2.new(0, 3, 0.5, -9)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.Parent = tgl
+    round(knob, 9)
+
+    local state = default
+    local function refresh(dur)
+        tween(tgl,  dur, { BackgroundColor3 = state and GREEN or Color3.fromRGB(45, 48, 60) })
+        tween(knob, dur, { Position = state and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9) })
+    end
+    tgl.MouseButton1Click:Connect(function()
+        state = not state
+        refresh(0.18)
+        cb(state)
+    end)
+    refresh(0)
+end
+
+--===================================================--
+--  SLIDER COMPONENT
+--===================================================--
+local function makeSlider(order, text, min, max, default, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 52)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = order
+    row.Parent = body
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = TEXT
+    lbl.TextSize = 13
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = row
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Size = UDim2.fromOffset(60, 20)
+    valLbl.Position = UDim2.new(1, -60, 0, 0)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text = tostring(default)
+    valLbl.TextColor3 = ACCENT
+    valLbl.TextSize = 13
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.Parent = row
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 6)
+    track.Position = UDim2.new(0, 0, 1, -14)
+    track.BackgroundColor3 = Color3.fromRGB(38, 41, 52)
+    track.BorderSizePixel = 0
+    track.Parent = row
+    round(track, 3)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    fill.BackgroundColor3 = ACCENT
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    round(fill, 3)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new((default - min) / (max - min), 0, 0.5, 0)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    round(knob, 8)
+
+    local dragging = false
+    local function setFromX(x)
+        local rel = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+        local value = math.floor(min + (max - min) * rel + 0.5)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        valLbl.Text = tostring(value)
+        cb(value)
+    end
+    local function begin(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            setFromX(input.Position.X)
+        end
+    end
+    knob.InputBegan:Connect(begin)
+    track.InputBegan:Connect(begin)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            setFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+--===================================================--
+--  GUI CONTROLS
+--===================================================--
+makeToggle(1, "กรอบ ESP (Box)", true, function(v) Settings.Box = v end)
+makeToggle(2, "หลอดเลือด (เขียว)", true, function(v) Settings.Health = v end)
+makeToggle(3, "ระยะใต้เท้า", true, function(v) Settings.Distance = v end)
+makeToggle(4, "ไฮไลท์ (ฟ้า)", true, function(v) Settings.Highlight = v end)
+makeToggle(5, "เล็งผู้เล่น", true, function(v) Settings.Players = v end)
+makeToggle(6, "เล็งซอมบี้", true, function(v) Settings.Zombies = v end)
+makeToggle(7, "กระสุนตรง (ไม่กระจาย)", false, function(v) setSpread(v) end)
+makeSlider(8, "ระยะมองสูงสุด", 100, 6000, 3000, function(v) Settings.MaxDist = v end)
+makeSlider(9, "ลดแรงดีด / ถีบปืน (%)", 0, 100, 70, function(v) Settings.RecoilReduce = v end)
+
+--===================================================--
+--  ESP  (Box + หลอดเลือดเขียว + ระยะใต้เท้า + ไฮไลท์ฟ้า)
+--===================================================--
+local espLayer = Instance.new("Frame")
+espLayer.Name = "ESP_LAYER"
+espLayer.BackgroundTransparency = 1
+espLayer.Size = UDim2.fromScale(1, 1)
+espLayer.Parent = gui
+
+local visuals = {}
+
+local function newVisual(model)
+    local v = { model = model }
+
+    local box = Instance.new("Frame")
+    box.BackgroundTransparency = 1
+    box.AnchorPoint = Vector2.new(0.5, 0.5)
+    box.Visible = false
+    box.Parent = espLayer
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.new(1, 1, 1)
+    stroke.Thickness = 1.5
+    stroke.Parent = box
+    v.box = box
+
+    local hpBack = Instance.new("Frame")
+    hpBack.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+    hpBack.BackgroundTransparency = 0.3
+    hpBack.BorderSizePixel = 0
+    hpBack.AnchorPoint = Vector2.new(0.5, 0.5)
+    hpBack.Visible = false
+    hpBack.Parent = espLayer
+    round(hpBack, 2)
+    local hpStroke = Instance.new("UIStroke")
+    hpStroke.Color = Color3.fromRGB(0, 0, 0)
+    hpStroke.Thickness = 1
+    hpStroke.Transparency = 0.4
+    hpStroke.Parent = hpBack
+    local hpFill = Instance.new("Frame")
+    hpFill.BackgroundColor3 = Color3.fromRGB(60, 255, 120)   -- หลอดเขียว
+    hpFill.BorderSizePixel = 0
+    hpFill.AnchorPoint = Vector2.new(0, 1)
+    hpFill.Position = UDim2.new(0, 0, 1, 0)
+    hpFill.Size = UDim2.new(1, 0, 1, 0)
+    hpFill.Parent = hpBack
+    round(hpFill, 2)
+    v.hpBack = hpBack
+
+    local dist = Instance.new("TextLabel")
+    dist.BackgroundTransparency = 1
+    dist.TextColor3 = Color3.new(1, 1, 1)
+    dist.TextStrokeTransparency = 0.4
+    dist.TextStrokeColor3 = Color3.new(0, 0, 0)
+    dist.Font = Enum.Font.GothamBold
+    dist.TextSize = 12
+    dist.AnchorPoint = Vector2.new(0.5, 0)
+    dist.Visible = false
+    dist.Parent = espLayer
+    v.dist = dist
+
+    local hl = Instance.new("Highlight")          -- ไฮไลท์ฟ้า
+    hl.FillColor = Color3.fromRGB(85, 205, 255)
+    hl.OutlineColor = Color3.fromRGB(160, 228, 255)
+    hl.FillTransparency = 0.55
+    hl.OutlineTransparency = 0.1
+    hl.Adornee = model
+    hl.Enabled = false
+    hl.Parent = gui
+    v.hl = hl
+
+    function v:Hide()
+        box.Visible = false
+        hpBack.Visible = false
+        dist.Visible = false
+        hl.Enabled = false
+    end
+    function v:Destroy()
+        box:Destroy()
+        hpBack:Destroy()
+        dist:Destroy()
+        hl:Destroy()
+    end
+    return v
+end
+
+-- หาเป้าหมายใหม่ทุก ๆ 0.35 วิ
+task.spawn(function()
+    while true do
+        task.wait(0.35)
+        local seen = {}
+        local function consider(m)
+            if typeof(m) == "Instance" and m:IsA("Model") and not seen[m] then
+                seen[m] = true
+                if not visuals[m] then visuals[m] = newVisual(m) end
+            end
+        end
+        if Settings.Players then
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LocalPlayer and pl.Character then
+                    consider(pl.Character)
+                end
+            end
+        end
+        if Settings.Zombies then
+            local zf = workspace:FindFirstChild("Zombies")
+            if zf then
+                for _, m in ipairs(zf:GetDescendants()) do
+                    if m:IsA("Model") then consider(m) end
+                end
+            end
+            for _, m in ipairs(workspace:GetChildren()) do
+                if m:IsA("Model") and m.Name:lower():find("zombie") then
+                    consider(m)
+                end
+            end
+        end
+        for model, v in pairs(visuals) do
+            if not seen[model] or not model.Parent then
+                v:Destroy()
+                visuals[model] = nil
+            end
+        end
+    end
+end)
+
+-- วาด ESP ทุกเฟรม
+local TARGET_H = 7.5   -- ความสูงตัวละคร (studs)
+RunService.RenderStepped:Connect(function()
+    Camera = workspace.CurrentCamera
+    local vp = Camera.ViewportSize
+    local tanFov = math.tan(math.rad(Camera.FieldOfView) * 0.5)
+    for _, v in pairs(visuals) do
+        local model = v.model
+        local hum  = model:FindFirstChildOfClass("Humanoid")
+        local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
+        if hum and part and hum.Health > 0 and model.Parent then
+            local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+            local distance = (part.Position - Camera.CFrame.Position).Magnitude
+            if onScreen and sp.Z > 0 and distance <= Settings.MaxDist then
+                local h = math.clamp((TARGET_H * vp.Y) / (2 * distance * tanFov), 10, vp.Y)
+                local w = h * 0.55
+                -- กรอบสี่เหลี่ยม (ไม่มีตัวอักษร)
+                v.box.Visible = Settings.Box
+                if Settings.Box then
+                    v.box.Size = UDim2.fromOffset(w, h)
+                    v.box.Position = UDim2.fromOffset(sp.X, sp.Y)
+                end
+                -- หลอดเลือดเขียว แนวตั้ง ชิดซ้ายกรอบ
+                v.hpBack.Visible = Settings.Health
+                if Settings.Health then
+                    v.hpBack.Size = UDim2.fromOffset(4, h)
+                    v.hpBack.Position = UDim2.fromOffset(sp.X - w / 2 - 9, sp.Y)
+                    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                    v.hpBack:FindFirstChildOfClass("Frame").Size = UDim2.new(1, 0, pct, 0)
+                end
+                -- ระยะใต้เท้า
+                v.dist.Visible = Settings.Distance
+                if Settings.Distance then
+                    v.dist.Position = UDim2.fromOffset(sp.X, sp.Y + h / 2 + 3)
+                    v.dist.Text = tostring(math.floor(distance + 0.5)) .. "M"
+                end
+                v.hl.Enabled = Settings.Highlight
+            else
+                v:Hide()
+            end
+        else
+            v:Hide()
+        end
+    end
+end)
+
+--===================================================--
+--  กระสุนตรง (No Spread) — ปิดการสุ่มกระจายของปืน
+--===================================================--
+local spreadHooked = false
+function setSpread(on)
+    Settings.NoSpread = on
+    if on and not spreadHooked and hookfunction then
+        spreadHooked = true
+        hookfunction(math.random, function(a, b)
+            if a and b then return math.floor((a + b) / 2) end
+            if a then return a end
+            return 1
+        end)
+        hookfunction(random, function(a, b)
+            if a and b then return (a + b) / 2 end
+            if a then return a end
+            return 0.5
+        end)
+    elseif not on and spreadHooked and restorefunction then
+        pcall(restorefunction, math.random)
+        pcall(restorefunction, random)
+        spreadHooked = false
+    end
+end
+
+--===================================================--
+--  ลดแรงดีด / ถีบของปืน (ลดมุมกล้อง + CameraOffset)
+--===================================================--
+if hookmetamethod then
+    local oldNI = hookmetamethod(game, "__newindex", function(self, key, value)
+        if typeof(self) == "Instance" and Settings.RecoilReduce > 0 then
+            local f = Settings.RecoilReduce / 100
+            if key == "CFrame" and typeof(value) == "CFrame" and self == workspace.CurrentCamera then
+                local cam = workspace.CurrentCamera
+                local delta = cam.CFrame:Inverse() * value
+                local axis, angle = delta:ToAxisAngle()
+                if angle == angle and angle ~= 0 then
+                    local newRot = (cam.CFrame - cam.CFrame.Position) * CFrame.fromAxisAngle(axis, angle * (1 - f))
+                    value = CFrame.new(value.Position) * newRot
+                end
+            elseif key == "CameraOffset" and typeof(value) == "Vector3" and self:IsA("Humanoid") then
+                value = value * (1 - f)
+            end
+        end
+        return oldNI(self, key, value)
+    end)
+end
+
+-- เปิด panel ครั้งแรก
+openPanel()
