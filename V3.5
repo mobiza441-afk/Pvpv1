@@ -1,0 +1,567 @@
+--[[
+    ═══════════════════════════════════════════════════
+      WARZ ESP  (Box + หลอดเลือดเขียว + ระยะใต้เท้า + ไฮไลท์ฟ้า)
+      + กระสุนตรง (No Spread) + ลดแรงดีด/ถีบปืน
+      MOBILE FIXED VERSION  |  syn.protectgui / gethui()
+    ═══════════════════════════════════════════════════
+]]
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera      = workspace.CurrentCamera
+
+local Settings = {
+    Box = true, Health = true, Distance = true, Highlight = true,
+    Players = true, Zombies = true, MaxDist = 3000,
+    NoSpread = false, RecoilReduce = 70,
+}
+
+-- GUI PROTECT (syn.protectgui / gethui)
+local gui = Instance.new("ScreenGui")
+gui.Name = "WZ_ESP_HUB"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local function protect(g)
+    local ok = false
+    if syn and syn.protectgui then ok = pcall(syn.protectgui, g) end
+    if gethui then g.Parent = gethui()
+    elseif ok then g.Parent = game:GetService("CoreGui")
+    else g.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+end
+protect(gui)
+
+local BG     = Color3.fromRGB(18, 20, 26)
+local ACCENT = Color3.fromRGB(90, 200, 255)
+local GREEN  = Color3.fromRGB(60, 220, 120)
+local TEXT   = Color3.fromRGB(235, 238, 245)
+
+local function tween(obj, t, props)
+    pcall(function()
+        TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
+    end)
+end
+
+local function round(obj, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r)
+    c.Parent = obj
+    return c
+end
+
+local function makeDraggable(handle, obj)
+    handle.Active = true
+    local dragging, startInput, startPos
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startInput = input.Position
+            startPos = obj.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - startInput
+            obj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+                                     startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+-- CIRCLE BUTTON (ตอนปิด = วงกลม ลากย้ายได้)
+local circleBtn = Instance.new("TextButton")
+circleBtn.Size = UDim2.fromOffset(62, 62)
+circleBtn.Position = UDim2.new(0, 14, 0.45, 0)
+circleBtn.BackgroundColor3 = ACCENT
+circleBtn.Text = "👁"
+circleBtn.TextSize = 26
+circleBtn.Font = Enum.Font.GothamBold
+circleBtn.AutoButtonColor = false
+circleBtn.ZIndex = 20
+circleBtn.Parent = gui
+round(circleBtn, 31)
+local cStroke = Instance.new("UIStroke")
+cStroke.Color = Color3.new(1, 1, 1)
+cStroke.Transparency = 0.55
+cStroke.Thickness = 2
+cStroke.Parent = circleBtn
+local cGrad = Instance.new("UIGradient")
+cGrad.Color = ColorSequence.new({
+    ColorSequenceKeypoint(0, Color3.fromRGB(110, 215, 255)),
+    ColorSequenceKeypoint(1, Color3.fromRGB(40, 130, 235)),
+})
+cGrad.Parent = circleBtn
+makeDraggable(circleBtn, circleBtn)
+
+-- MAIN PANEL
+local PANEL_W, PANEL_H = 300, 470
+
+local panel = Instance.new("Frame")
+panel.Name = "Panel"
+panel.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
+panel.Position = UDim2.new(0, 88, 0.45, -PANEL_H / 2)
+panel.BackgroundColor3 = BG
+panel.BorderSizePixel = 0
+panel.Visible = false
+panel.ClipsDescendants = true
+panel.ZIndex = 15
+panel.Parent = gui
+round(panel, 14)
+local pStroke = Instance.new("UIStroke")
+pStroke.Color = ACCENT
+pStroke.Transparency = 0.55
+pStroke.Thickness = 1.5
+pStroke.Parent = panel
+
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundTransparency = 1
+titleBar.ZIndex = 16
+titleBar.Parent = panel
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -50, 1, 0)
+title.Position = UDim2.fromOffset(14, 0)
+title.BackgroundTransparency = 1
+title.Text = "WZ  ESP  HUB"
+title.TextColor3 = ACCENT
+title.TextSize = 15
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 16
+title.Parent = titleBar
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.fromOffset(28, 28)
+closeBtn.Position = UDim2.new(1, -34, 0.5, -14)
+closeBtn.BackgroundColor3 = Color3.fromRGB(45, 48, 60)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = TEXT
+closeBtn.TextSize = 13
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 17
+closeBtn.Parent = titleBar
+round(closeBtn, 14)
+makeDraggable(titleBar, panel)
+
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, -24, 1, -52)
+body.Position = UDim2.new(0, 12, 0, 46)
+body.BackgroundTransparency = 1
+body.ZIndex = 16
+body.Parent = panel
+local list = Instance.new("UIListLayout")
+list.Padding = UDim.new(0, 6)
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Parent = body
+
+local isOpen = false
+local function openPanel()
+    if isOpen then return end
+    isOpen = true
+    panel.Visible = true
+    circleBtn.Visible = false
+    panel.Size = UDim2.fromOffset(PANEL_W, 0)
+    tween(panel, 0.3, { Size = UDim2.fromOffset(PANEL_W, PANEL_H) })
+end
+local function closePanel()
+    if not isOpen then return end
+    isOpen = false
+    panel.Size = UDim2.fromOffset(PANEL_W, PANEL_H)
+    local tw = TweenService:Create(panel,
+        TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+        { Size = UDim2.fromOffset(PANEL_W, 0) })
+    local ok = pcall(function() tw:Play() end)
+    if ok then
+        tw.Completed:Connect(function() panel.Visible = false; circleBtn.Visible = true end)
+    else
+        panel.Visible = false
+        circleBtn.Visible = true
+    end
+end
+circleBtn.MouseButton1Click:Connect(openPanel)
+closeBtn.MouseButton1Click:Connect(closePanel)
+
+-- TOGGLE COMPONENT
+local function makeToggle(order, text, default, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 34)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = order
+    row.ZIndex = 16
+    row.Parent = body
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = TEXT
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 16
+    lbl.Parent = row
+
+    local tgl = Instance.new("TextButton")
+    tgl.Size = UDim2.fromOffset(46, 26)
+    tgl.Position = UDim2.new(1, -46, 0.5, -13)
+    tgl.BackgroundColor3 = Color3.fromRGB(45, 48, 60)
+    tgl.Text = ""
+    tgl.AutoButtonColor = false
+    tgl.ZIndex = 17
+    tgl.Parent = row
+    round(tgl, 13)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(20, 20)
+    knob.Position = UDim2.new(0, 3, 0.5, -10)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 18
+    knob.Parent = tgl
+    round(knob, 10)
+
+    local state = default
+    local function refresh(dur)
+        tween(tgl,  dur, { BackgroundColor3 = state and GREEN or Color3.fromRGB(45, 48, 60) })
+        tween(knob, dur, { Position = state and UDim2.new(1, -23, 0.5, -10) or UDim2.new(0, 3, 0.5, -10) })
+    end
+    tgl.MouseButton1Click:Connect(function()
+        state = not state
+        refresh(0.18)
+        cb(state)
+    end)
+    refresh(0)
+end
+
+-- SLIDER COMPONENT
+local function makeSlider(order, text, min, max, default, cb)
+    local row = Instance.new("Frame")
+    row.Size = UDim2.new(1, 0, 0, 56)
+    row.BackgroundTransparency = 1
+    row.LayoutOrder = order
+    row.ZIndex = 16
+    row.Parent = body
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 0, 20)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = TEXT
+    lbl.TextSize = 13
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.ZIndex = 16
+    lbl.Parent = row
+
+    local valLbl = Instance.new("TextLabel")
+    valLbl.Size = UDim2.fromOffset(60, 20)
+    valLbl.Position = UDim2.new(1, -60, 0, 0)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text = tostring(default)
+    valLbl.TextColor3 = ACCENT
+    valLbl.TextSize = 13
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.ZIndex = 16
+    valLbl.Parent = row
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1, 0, 0, 8)
+    track.Position = UDim2.new(0, 0, 1, -16)
+    track.BackgroundColor3 = Color3.fromRGB(38, 41, 52)
+    track.BorderSizePixel = 0
+    track.ZIndex = 16
+    track.Parent = row
+    round(track, 4)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
+    fill.BackgroundColor3 = ACCENT
+    fill.BorderSizePixel = 0
+    fill.ZIndex = 17
+    fill.Parent = track
+    round(fill, 4)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(20, 20)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new((default - min) / (max - min), 0, 0.5, 0)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    knob.ZIndex = 18
+    knob.Parent = track
+    round(knob, 10)
+
+    local dragging = false
+    local function setFromX(x)
+        local rel = math.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+        local value = math.floor(min + (max - min) * rel + 0.5)
+        knob.Position = UDim2.new(rel, 0, 0.5, 0)
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        valLbl.Text = tostring(value)
+        cb(value)
+    end
+    local function begin(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            setFromX(input.Position.X)
+        end
+    end
+    knob.InputBegan:Connect(begin)
+    track.InputBegan:Connect(begin)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            setFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+-- GUI CONTROLS
+makeToggle(1, "กรอบ ESP (Box)", true, function(v) Settings.Box = v end)
+makeToggle(2, "หลอดเลือด (เขียว)", true, function(v) Settings.Health = v end)
+makeToggle(3, "ระยะใต้เท้า", true, function(v) Settings.Distance = v end)
+makeToggle(4, "ไฮไลท์ (ฟ้า)", true, function(v) Settings.Highlight = v end)
+makeToggle(5, "เล็งผู้เล่น", true, function(v) Settings.Players = v end)
+makeToggle(6, "เล็งซอมบี้", true, function(v) Settings.Zombies = v end)
+makeToggle(7, "กระสุนตรง (ไม่กระจาย)", false, function(v) setSpread(v) end)
+makeSlider(8, "ระยะมองสูงสุด", 100, 6000, 3000, function(v) Settings.MaxDist = v end)
+makeSlider(9, "ลดแรงดีด / ถีบปืน (%)", 0, 100, 70, function(v) Settings.RecoilReduce = v end)
+
+-- ESP ENGINE
+local espLayer = Instance.new("Frame")
+espLayer.Name = "ESP_LAYER"
+espLayer.BackgroundTransparency = 1
+espLayer.Size = UDim2.fromScale(1, 1)
+espLayer.ZIndex = 2
+espLayer.Parent = gui
+
+local visuals = {}
+
+local function newVisual(model)
+    local v = { model = model }
+
+    local box = Instance.new("Frame")
+    box.BackgroundTransparency = 1
+    box.AnchorPoint = Vector2.new(0.5, 0.5)
+    box.Visible = false
+    box.ZIndex = 3
+    box.Parent = espLayer
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.new(1, 1, 1)
+    stroke.Thickness = 1.5
+    stroke.Parent = box
+    v.box = box
+
+    local hpBack = Instance.new("Frame")
+    hpBack.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+    hpBack.BackgroundTransparency = 0.3
+    hpBack.BorderSizePixel = 0
+    hpBack.AnchorPoint = Vector2.new(0.5, 0.5)
+    hpBack.Visible = false
+    hpBack.ZIndex = 3
+    hpBack.Parent = espLayer
+    round(hpBack, 2)
+    local hpStroke = Instance.new("UIStroke")
+    hpStroke.Color = Color3.fromRGB(0, 0, 0)
+    hpStroke.Thickness = 1
+    hpStroke.Transparency = 0.4
+    hpStroke.Parent = hpBack
+    local hpFill = Instance.new("Frame")
+    hpFill.BackgroundColor3 = Color3.fromRGB(60, 255, 120)
+    hpFill.BorderSizePixel = 0
+    hpFill.AnchorPoint = Vector2.new(0, 1)
+    hpFill.Position = UDim2.new(0, 0, 1, 0)
+    hpFill.Size = UDim2.new(1, 0, 1, 0)
+    hpFill.ZIndex = 4
+    hpFill.Parent = hpBack
+    round(hpFill, 2)
+    v.hpBack = hpBack
+    v.hpFill = hpFill
+
+    local dist = Instance.new("TextLabel")
+    dist.BackgroundTransparency = 1
+    dist.TextColor3 = Color3.new(1, 1, 1)
+    dist.TextStrokeTransparency = 0.4
+    dist.TextStrokeColor3 = Color3.new(0, 0, 0)
+    dist.Font = Enum.Font.GothamBold
+    dist.TextSize = 12
+    dist.AnchorPoint = Vector2.new(0.5, 0)
+    dist.Visible = false
+    dist.ZIndex = 4
+    dist.Parent = espLayer
+    v.dist = dist
+
+    local hl = Instance.new("Highlight")
+    hl.FillColor = Color3.fromRGB(85, 205, 255)
+    hl.OutlineColor = Color3.fromRGB(160, 228, 255)
+    hl.FillTransparency = 0.55
+    hl.OutlineTransparency = 0.1
+    hl.Adornee = model
+    hl.Enabled = false
+    hl.Parent = gui
+    v.hl = hl
+
+    function v:Hide()
+        box.Visible = false
+        hpBack.Visible = false
+        dist.Visible = false
+        hl.Enabled = false
+    end
+    function v:Destroy()
+        box:Destroy()
+        hpBack:Destroy()
+        dist:Destroy()
+        hl:Destroy()
+    end
+    return v
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.35)
+        local seen = {}
+        local function consider(m)
+            if typeof(m) == "Instance" and m:IsA("Model") and not seen[m] then
+                seen[m] = true
+                if not visuals[m] then visuals[m] = newVisual(m) end
+            end
+        end
+        if Settings.Players then
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LocalPlayer and pl.Character then
+                    consider(pl.Character)
+                end
+            end
+        end
+        if Settings.Zombies then
+            local zf = workspace:FindFirstChild("Zombies")
+            if zf then
+                for _, m in ipairs(zf:GetDescendants()) do
+                    if m:IsA("Model") then consider(m) end
+                end
+            end
+            for _, m in ipairs(workspace:GetChildren()) do
+                if m:IsA("Model") and m.Name:lower():find("zombie") then
+                    consider(m)
+                end
+            end
+        end
+        for model, v in pairs(visuals) do
+            if not seen[model] or not model.Parent then
+                v:Destroy()
+                visuals[model] = nil
+            end
+        end
+    end
+end)
+
+local TARGET_H = 7.5
+RunService.RenderStepped:Connect(function()
+    Camera = workspace.CurrentCamera
+    local vp = Camera.ViewportSize
+    local tanFov = math.tan(math.rad(Camera.FieldOfView) * 0.5)
+    for _, v in pairs(visuals) do
+        local model = v.model
+        local hum  = model:FindFirstChildOfClass("Humanoid")
+        local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
+        if hum and part and hum.Health > 0 and model.Parent then
+            local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+            local distance = (part.Position - Camera.CFrame.Position).Magnitude
+            if onScreen and sp.Z > 0 and distance <= Settings.MaxDist then
+                local h = math.clamp((TARGET_H * vp.Y) / (2 * distance * tanFov), 10, vp.Y)
+                local w = h * 0.55
+                v.box.Visible = Settings.Box
+                if Settings.Box then
+                    v.box.Size = UDim2.fromOffset(w, h)
+                    v.box.Position = UDim2.fromOffset(sp.X, sp.Y)
+                end
+                v.hpBack.Visible = Settings.Health
+                if Settings.Health then
+                    v.hpBack.Size = UDim2.fromOffset(4, h)
+                    v.hpBack.Position = UDim2.fromOffset(sp.X - w / 2 - 9, sp.Y)
+                    local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                    v.hpFill.Size = UDim2.new(1, 0, pct, 0)
+                end
+                v.dist.Visible = Settings.Distance
+                if Settings.Distance then
+                    v.dist.Position = UDim2.fromOffset(sp.X, sp.Y + h / 2 + 3)
+                    v.dist.Text = tostring(math.floor(distance + 0.5)) .. "M"
+                end
+                v.hl.Enabled = Settings.Highlight
+            else
+                v:Hide()
+            end
+        else
+            v:Hide()
+        end
+    end
+end)
+
+-- NO SPREAD
+local spreadHooked = false
+function setSpread(on)
+    Settings.NoSpread = on
+    if on and not spreadHooked and hookfunction then
+        spreadHooked = true
+        hookfunction(math.random, function(a, b)
+            if a and b then return math.floor((a + b) / 2) end
+            if a then return a end
+            return 1
+        end)
+        hookfunction(random, function(a, b)
+            if a and b then return (a + b) / 2 end
+            if a then return a end
+            return 0.5
+        end)
+    elseif not on and spreadHooked and restorefunction then
+        pcall(restorefunction, math.random)
+        pcall(restorefunction, random)
+        spreadHooked = false
+    end
+end
+
+-- RECOIL REDUCER
+if hookmetamethod then
+    local oldNI = hookmetamethod(game, "__newindex", function(self, key, value)
+        if typeof(self) == "Instance" and Settings.RecoilReduce > 0 then
+            local f = Settings.RecoilReduce / 100
+            if key == "CFrame" and typeof(value) == "CFrame" and self == workspace.CurrentCamera then
+                local cam = workspace.CurrentCamera
+                local delta = cam.CFrame:Inverse() * value
+                local axis, angle = delta:ToAxisAngle()
+                if angle == angle and angle ~= 0 then
+                    local newRot = (cam.CFrame - cam.CFrame.Position) * CFrame.fromAxisAngle(axis, angle * (1 - f))
+                    value = CFrame.new(value.Position) * newRot
+                end
+            elseif key == "CameraOffset" and typeof(value) == "Vector3" and self:IsA("Humanoid") then
+                value = value * (1 - f)
+            end
+        end
+        return oldNI(self, key, value)
+    end)
+end
+
+openPanel()
