@@ -1,0 +1,424 @@
+--[[
+    🛡️ ESP PRO v3.0 - Glow Highlight + Side Health Bar
+    ✅ Name ESP | Box ESP | Glow Highlight (สีฟ้า) | Health Bar (ซ้ายลำตัว)
+    ✅ Adjustable Height | Draggable Circle GUI | Protected
+]]
+
+-- ==================== PROTECT GUI ====================
+local function ProtectGUI(gui)
+    if syn and syn.protectgui then
+        pcall(function() syn.protectgui(gui) end)
+    end
+    local parent = (gethui and gethui()) or game:GetService("CoreGui")
+    gui.Parent = parent
+    return gui
+end
+
+-- ==================== SERVICES ====================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ==================== SETTINGS ====================
+local Settings = {
+    Enabled = true,
+    ShowName = true,
+    ShowBox = true,
+    ShowGlow = true,        -- แสงเรืองสีฟ้า
+    ShowHealth = true,      -- แถบเลือดซ้ายลำตัว
+    ShowDistance = true,
+    MaxDistance = 500,
+    BoxHeightOffset = 0,
+    GlowColor = Color3.fromRGB(0, 150, 255), -- สีฟ้า
+    TextSize = 14,
+}
+
+-- ==================== GUI SETUP ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ESP_PRO_" .. tostring(math.random(100000, 999999))
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ProtectGUI(ScreenGui)
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 220, 0, 320)
+MainFrame.Position = UDim2.new(0, 20, 0.5, -160)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+MainFrame.BackgroundTransparency = 0.2
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 12)
+UICorner.Parent = MainFrame
+
+-- Toggle Circle (พับ/กาง + ลากย้าย)
+local ToggleCircle = Instance.new("Frame")
+ToggleCircle.Size = UDim2.new(0, 50, 0, 50)
+ToggleCircle.Position = UDim2.new(0, 10, 0, 10)
+ToggleCircle.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+ToggleCircle.BorderSizePixel = 0
+ToggleCircle.Active = true
+ToggleCircle.Parent = ScreenGui
+
+local CircleCorner = Instance.new("UICorner")
+CircleCorner.CornerRadius = UDim.new(1, 0)
+CircleCorner.Parent = ToggleCircle
+
+local CircleStroke = Instance.new("UIStroke")
+CircleStroke.Thickness = 3
+CircleStroke.Color = Color3.fromRGB(255, 255, 255)
+CircleStroke.Transparency = 0.5
+CircleStroke.Parent = ToggleCircle
+
+local CircleLabel = Instance.new("TextLabel")
+CircleLabel.Size = UDim2.new(1, 0, 1, 0)
+CircleLabel.BackgroundTransparency = 1
+CircleLabel.Text = "ESP"
+CircleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+CircleLabel.Font = Enum.Font.GothamBold
+CircleLabel.TextSize = 14
+CircleLabel.Parent = ToggleCircle
+
+-- ลากวงกลม + แตะพับ/กาง
+local dragging, dragInput, dragStart, startPos
+ToggleCircle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = ToggleCircle.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+                local delta = (input.Position - dragStart).Magnitude
+                if delta < 10 then
+                    MainFrame.Visible = not MainFrame.Visible
+                end
+            end
+        end)
+    end
+end)
+ToggleCircle.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        ToggleCircle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- Title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -60, 0, 40)
+Title.Position = UDim2.new(0, 60, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "ESP PRO v3.0"
+Title.TextColor3 = Color3.fromRGB(0, 200, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.Parent = MainFrame
+
+-- สร้างปุ่ม Toggle
+local function CreateToggle(text, y, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 35)
+    btn.Position = UDim2.new(0, 10, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(30, 30, 50)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 14
+    btn.Text = text .. ": ON"
+    btn.BorderSizePixel = 0
+    btn.Parent = MainFrame
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = btn
+    
+    local state = true
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.Text = text .. ": " .. (state and "ON" or "OFF")
+        btn.BackgroundColor3 = state and Color3.fromRGB(30, 30, 50) or Color3.fromRGB(50, 20, 20)
+        callback(state)
+    end)
+    return btn
+end
+
+-- สร้าง Slider
+local function CreateSlider(text, y, min, max, default, callback)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -20, 0, 20)
+    label.Position = UDim2.new(0, 10, 0, y)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.fromRGB(200, 200, 200)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.Text = text .. ": " .. default
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = MainFrame
+    
+    local sliderBg = Instance.new("Frame")
+    sliderBg.Size = UDim2.new(1, -20, 0, 6)
+    sliderBg.Position = UDim2.new(0, 10, 0, y + 22)
+    sliderBg.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+    sliderBg.BorderSizePixel = 0
+    sliderBg.Parent = MainFrame
+    local bgCorner = Instance.new("UICorner")
+    bgCorner.CornerRadius = UDim.new(1, 0)
+    bgCorner.Parent = sliderBg
+    
+    local sliderBtn = Instance.new("TextButton")
+    sliderBtn.Size = UDim2.new(0, 16, 0, 16)
+    sliderBtn.Position = UDim2.new((default - min)/(max - min), -8, 0.5, -8)
+    sliderBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 255)
+    sliderBtn.Text = ""
+    sliderBtn.BorderSizePixel = 0
+    sliderBtn.Parent = sliderBg
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(1, 0)
+    btnCorner.Parent = sliderBtn
+    
+    local dragging = false
+    local function update(input)
+        local relX = math.clamp((input.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X, 0, 1)
+        sliderBtn.Position = UDim2.new(relX, -8, 0.5, -8)
+        local value = math.floor(min + (max - min) * relX)
+        value = math.clamp(value, min, max)
+        label.Text = text .. ": " .. value
+        callback(value)
+    end
+    sliderBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+        end
+    end)
+    sliderBtn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            update(input)
+        end
+    end)
+end
+
+-- GUI Controls
+CreateToggle("👁️ ESP Master", 50, function(v) Settings.Enabled = v end)
+CreateToggle("📛 Name", 90, function(v) Settings.ShowName = v end)
+CreateToggle("📦 Box", 130, function(v) Settings.ShowBox = v end)
+CreateToggle("✨ Glow Highlight", 170, function(v) Settings.ShowGlow = v end)
+CreateToggle("❤️ Health Bar", 210, function(v) Settings.ShowHealth = v end)
+CreateToggle("📏 Distance", 250, function(v) Settings.ShowDistance = v end)
+CreateSlider("↕️ Box Height", 290, -50, 50, 0, function(v) Settings.BoxHeightOffset = v end)
+
+-- ==================== ESP CORE ====================
+local ESPObjects = {}
+
+local function CreateESP(player)
+    if player == LocalPlayer then return end
+    
+    local esp = {
+        Name = Drawing.new("Text"),
+        Box = Drawing.new("Square"),
+        BoxOutline = Drawing.new("Square"),
+        HealthBar = Drawing.new("Square"),      -- แถบเลือดหลัก
+        HealthBarBg = Drawing.new("Square"),    -- พื้นหลังแถบเลือด
+        HealthText = Drawing.new("Text"),       -- ตัวเลขเลือด
+        Distance = Drawing.new("Text"),
+        Glow = nil, -- จะสร้าง Highlight Instance
+    }
+    
+    -- Setup Drawing
+    esp.Name.Size = Settings.TextSize
+    esp.Name.Color = Color3.fromRGB(255, 255, 255)
+    esp.Name.Outline = true
+    esp.Name.OutlineColor = Color3.fromRGB(0, 0, 0)
+    esp.Name.Center = true
+    
+    esp.Box.Thickness = 2
+    esp.Box.Color = Settings.GlowColor
+    esp.Box.Filled = false
+    
+    esp.BoxOutline.Thickness = 4
+    esp.BoxOutline.Color = Color3.fromRGB(0, 0, 0)
+    esp.BoxOutline.Filled = false
+    
+    -- Health Bar (ซ้ายลำตัว แนวตั้ง)
+    esp.HealthBar.Thickness = 1
+    esp.HealthBar.Filled = true
+    
+    esp.HealthBarBg.Thickness = 1
+    esp.HealthBarBg.Color = Color3.fromRGB(30, 30, 30)
+    esp.HealthBarBg.Filled = true
+    
+    esp.HealthText.Size = 11
+    esp.HealthText.Color = Color3.fromRGB(255, 255, 255)
+    esp.HealthText.Outline = true
+    esp.HealthText.Center = true
+    
+    esp.Distance.Size = Settings.TextSize - 2
+    esp.Distance.Color = Color3.fromRGB(200, 200, 200)
+    esp.Distance.Outline = true
+    esp.Distance.Center = true
+    
+    ESPObjects[player] = esp
+end
+
+local function RemoveESP(player)
+    local esp = ESPObjects[player]
+    if esp then
+        for _, obj in pairs(esp) do
+            if typeof(obj) == "Instance" then
+                pcall(function() obj:Destroy() end)
+            else
+                pcall(function() obj:Remove() end)
+            end
+        end
+        ESPObjects[player] = nil
+    end
+end
+
+-- ==================== RENDER LOOP ====================
+RunService.RenderStepped:Connect(function()
+    for player, esp in pairs(ESPObjects) do
+        local character = player.Character
+        local humanoid = character and character:FindFirstChild("Humanoid")
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        
+        if Settings.Enabled and character and humanoid and root and humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+            local distance = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") and (root.Position - LocalPlayer.Character.HumanoidRootPart.Position).Magnitude) or 0
+            
+            if onScreen and distance <= Settings.MaxDistance then
+                local height = (Camera:WorldToViewportPoint(root.Position + Vector3.new(0, 3 + Settings.BoxHeightOffset/10, 0)).Y - Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0)).Y)
+                local width = height / 1.8
+                local x, y = pos.X, pos.Y
+                
+                -- Box
+                if Settings.ShowBox then
+                    esp.BoxOutline.Size = Vector2.new(width + 4, height + 4)
+                    esp.BoxOutline.Position = Vector2.new(x - width/2 - 2, y - height/2 - 2)
+                    esp.BoxOutline.Visible = true
+                    
+                    esp.Box.Size = Vector2.new(width, height)
+                    esp.Box.Position = Vector2.new(x - width/2, y - height/2)
+                    esp.Box.Visible = true
+                else
+                    esp.Box.Visible = false
+                    esp.BoxOutline.Visible = false
+                end
+                
+                -- Glow Highlight (สร้าง/อัปเดต Highlight Instance)
+                if Settings.ShowGlow then
+                    if not esp.Glow or not esp.Glow.Parent then
+                        esp.Glow = Instance.new("Highlight")
+                        esp.Glow.FillColor = Settings.GlowColor
+                        esp.Glow.OutlineColor = Settings.GlowColor
+                        esp.Glow.FillTransparency = 0.5
+                        esp.Glow.OutlineTransparency = 0
+                        esp.Glow.Parent = character
+                    end
+                    esp.Glow.Enabled = true
+                else
+                    if esp.Glow then
+                        esp.Glow.Enabled = false
+                    end
+                end
+                
+                -- Health Bar (ซ้ายลำตัว แนวตั้ง)
+                if Settings.ShowHealth then
+                    local healthPercent = humanoid.Health / humanoid.MaxHealth
+                    local barHeight = height
+                    local barWidth = 4
+                    local barX = x - width/2 - 10 -- ซ้ายสุดของตัวละคร
+                    local barY = y - height/2
+                    
+                    -- Background
+                    esp.HealthBarBg.Size = Vector2.new(barWidth, barHeight)
+                    esp.HealthBarBg.Position = Vector2.new(barX, barY)
+                    esp.HealthBarBg.Visible = true
+                    
+                    -- Health Fill (แนวตั้ง จากล่างขึ้นบน)
+                    local fillHeight = barHeight * healthPercent
+                    esp.HealthBar.Size = Vector2.new(barWidth, fillHeight)
+                    esp.HealthBar.Position = Vector2.new(barX, barY + (barHeight - fillHeight))
+                    
+                    -- สีตามเลือด
+                    if healthPercent > 0.6 then
+                        esp.HealthBar.Color = Color3.fromRGB(0, 255, 0) -- เขียว
+                    elseif healthPercent > 0.3 then
+                        esp.HealthBar.Color = Color3.fromRGB(255, 255, 0) -- เหลือง
+                    else
+                        esp.HealthBar.Color = Color3.fromRGB(255, 0, 0) -- แดง
+                    end
+                    esp.HealthBar.Visible = true
+                    
+                    -- Health Text
+                    esp.HealthText.Text = tostring(math.floor(humanoid.Health))
+                    esp.HealthText.Position = Vector2.new(barX + barWidth/2, barY - 15)
+                    esp.HealthText.Visible = true
+                else
+                    esp.HealthBar.Visible = false
+                    esp.HealthBarBg.Visible = false
+                    esp.HealthText.Visible = false
+                end
+                
+                -- Name
+                if Settings.ShowName then
+                    esp.Name.Text = player.Name
+                    esp.Name.Position = Vector2.new(x, y - height/2 - 20)
+                    esp.Name.Visible = true
+                else
+                    esp.Name.Visible = false
+                end
+                
+                -- Distance
+                if Settings.ShowDistance then
+                    esp.Distance.Text = math.floor(distance) .. "m"
+                    esp.Distance.Position = Vector2.new(x, y + height/2 + 5)
+                    esp.Distance.Visible = true
+                else
+                    esp.Distance.Visible = false
+                end
+            else
+                -- ปิดทุกอย่างเมื่ออยู่นอกจอ/ไกลเกิน
+                for key, obj in pairs(esp) do
+                    if key ~= "Glow" then
+                        obj.Visible = false
+                    end
+                end
+                if esp.Glow then
+                    esp.Glow.Enabled = false
+                end
+            end
+        else
+            for key, obj in pairs(esp) do
+                if key ~= "Glow" then
+                    obj.Visible = false
+                end
+            end
+            if esp.Glow then
+                esp.Glow.Enabled = false
+            end
+        end
+    end
+end)
+
+-- ==================== PLAYER MANAGEMENT ====================
+for _, player in ipairs(Players:GetPlayers()) do
+    CreateESP(player)
+end
+Players.PlayerAdded:Connect(CreateESP)
+Players.PlayerRemoving:Connect(RemoveESP)
+
+print("✅ ESP PRO v3.0 Loaded! | Glow Highlight + Health Bar")
