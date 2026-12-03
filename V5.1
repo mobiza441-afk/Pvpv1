@@ -1,0 +1,645 @@
+
+--[[
+    PLAYER + ITEM ESP
+    Roblox Studio LocalScript
+    Player range: 0 - 3000
+    Item range:   0 - 500
+
+    Uses ScreenGui / Frame instead of Executor Drawing API.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local CONFIG = {
+    PlayerEnabled = true,
+    ItemEnabled = true,
+
+    PlayerBox = true,
+    PlayerHealth = true,
+    PlayerDistance = true,
+    PlayerHighlight = true,
+
+    ItemName = true,
+    ItemDistance = true,
+    ItemHighlight = true,
+
+    PlayerRange = 3000,
+    ItemRange = 500,
+
+    -- ปรับตามสเกลของเกม
+    StudsPerMeter = 1,
+
+    UpdateInterval = 0.08,
+}
+
+local COLORS = {
+    Player = Color3.fromRGB(0, 220, 255),
+    Health = Color3.fromRGB(70, 255, 100),
+    Item = Color3.fromRGB(255, 210, 60),
+    Background = Color3.fromRGB(20, 22, 28),
+    Panel = Color3.fromRGB(30, 33, 42),
+    Text = Color3.fromRGB(240, 240, 240),
+}
+
+local old = PlayerGui:FindFirstChild("ESP_Interface")
+if old then old:Destroy() end
+
+local GUI = Instance.new("ScreenGui")
+GUI.Name = "ESP_Interface"
+GUI.ResetOnSpawn = false
+GUI.IgnoreGuiInset = true
+GUI.Parent = PlayerGui
+
+local function create(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+-- Main window
+local Main = create("Frame", {
+    Size = UDim2.fromOffset(260, 350),
+    Position = UDim2.new(0, 30, 0.25, 0),
+    BackgroundColor3 = COLORS.Background,
+    BorderSizePixel = 0,
+}, GUI)
+
+create("UICorner", {CornerRadius = UDim.new(0, 12)}, Main)
+
+local Header = create("TextButton", {
+    Size = UDim2.new(1, 0, 0, 42),
+    BackgroundColor3 = COLORS.Panel,
+    Text = "PLAYER / ITEM ESP",
+    TextColor3 = COLORS.Text,
+    TextSize = 15,
+    Font = Enum.Font.GothamBold,
+}, Main)
+
+create("UICorner", {CornerRadius = UDim.new(0, 12)}, Header)
+
+local Content = create("Frame", {
+    Position = UDim2.fromOffset(10, 50),
+    Size = UDim2.new(1, -20, 1, -60),
+    BackgroundTransparency = 1,
+}, Main)
+
+local Layout = create("UIListLayout", {
+    Padding = UDim.new(0, 7),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, Content)
+
+local function makeButton(text, callback)
+    local b = create("TextButton", {
+        Size = UDim2.new(1, 0, 0, 30),
+        BackgroundColor3 = COLORS.Panel,
+        TextColor3 = COLORS.Text,
+        TextSize = 12,
+        Font = Enum.Font.Gotham,
+        Text = text,
+        BorderSizePixel = 0,
+    }, Content)
+
+    create("UICorner", {CornerRadius = UDim.new(0, 6)}, b)
+    b.MouseButton1Click:Connect(callback)
+    return b
+end
+
+local function makeSlider(title, min, max, initial, callback)
+    local holder = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 48),
+        BackgroundTransparency = 1,
+    }, Content)
+
+    local label = create("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 18),
+        BackgroundTransparency = 1,
+        TextColor3 = COLORS.Text,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Font = Enum.Font.Gotham,
+        Text = title .. ": " .. initial .. "M",
+    }, holder)
+
+    local bar = create("Frame", {
+        Position = UDim2.fromOffset(0, 25),
+        Size = UDim2.new(1, 0, 0, 8),
+        BackgroundColor3 = COLORS.Panel,
+        BorderSizePixel = 0,
+    }, holder)
+
+    create("UICorner", {CornerRadius = UDim.new(1, 0)}, bar)
+
+    local fill = create("Frame", {
+        Size = UDim2.new(initial / max, 0, 1, 0),
+        BackgroundColor3 = COLORS.Player,
+        BorderSizePixel = 0,
+    }, bar)
+
+    create("UICorner", {CornerRadius = UDim.new(1, 0)}, fill)
+
+    local dragging = false
+
+    local function update(x)
+        local percent = math.clamp(
+            (x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X,
+            0, 1
+        )
+
+        local value = math.floor(min + (max - min) * percent)
+
+        fill.Size = UDim2.new(percent, 0, 1, 0)
+        label.Text = title .. ": " .. value .. "M"
+        callback(value)
+    end
+
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            update(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            update(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+-- Toggle buttons
+local function toggleButton(name, key)
+    local button
+    local function refresh()
+        button.Text = name .. ": " ..
+            (CONFIG[key] and "ON" or "OFF")
+        button.TextColor3 = CONFIG[key]
+            and COLORS.Health or Color3.fromRGB(255, 100, 100)
+    end
+
+    button = makeButton("", function()
+        CONFIG[key] = not CONFIG[key]
+        refresh()
+    end)
+
+    refresh()
+end
+
+toggleButton("Player ESP", "PlayerEnabled")
+toggleButton("Player Box", "PlayerBox")
+toggleButton("Player Health", "PlayerHealth")
+toggleButton("Player Distance", "PlayerDistance")
+toggleButton("Player Highlight", "PlayerHighlight")
+
+toggleButton("Item ESP", "ItemEnabled")
+toggleButton("Item Name", "ItemName")
+toggleButton("Item Highlight", "ItemHighlight")
+
+makeSlider("Player Distance", 0, 3000, 3000, function(v)
+    CONFIG.PlayerRange = v
+end)
+
+makeSlider("Item Distance", 0, 500, 500, function(v)
+    CONFIG.ItemRange = v
+end)
+
+-- Minimize button
+local Mini = create("TextButton", {
+    Size = UDim2.fromOffset(48, 48),
+    Position = UDim2.new(0, 30, 0.25, 0),
+    BackgroundColor3 = COLORS.Player,
+    Text = "ESP",
+    TextColor3 = Color3.new(0, 0, 0),
+    TextSize = 13,
+    Font = Enum.Font.GothamBold,
+    Visible = false,
+}, GUI)
+
+create("UICorner", {CornerRadius = UDim.new(1, 0)}, Mini)
+
+Header.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    Mini.Visible = true
+end)
+
+Mini.MouseButton1Click:Connect(function()
+    Mini.Visible = false
+    Main.Visible = true
+end)
+
+-- Drag window and minimized circle
+local function makeDraggable(handle, target)
+    local dragging = false
+    local startPos, originalPos
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            startPos = input.Position
+            originalPos = target.Position
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - startPos
+            target.Position = UDim2.new(
+                originalPos.X.Scale,
+                originalPos.X.Offset + delta.X,
+                originalPos.Y.Scale,
+                originalPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+makeDraggable(Header, Main)
+makeDraggable(Mini, Mini)
+
+-- Close button
+local Close = create("TextButton", {
+    Size = UDim2.fromOffset(32, 30),
+    Position = UDim2.new(1, -36, 0, 6),
+    BackgroundColor3 = Color3.fromRGB(180, 55, 55),
+    Text = "X",
+    TextColor3 = Color3.new(1, 1, 1),
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
+}, Header)
+
+Close.MouseButton1Click:Connect(function()
+    GUI:Destroy()
+end)
+
+-- ESP cache
+local PlayerCache = {}
+local ItemCache = {}
+
+local function makeScreenObject(parent, size, color)
+    return create("Frame", {
+        Size = size,
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+        Visible = false,
+    }, parent)
+end
+
+local function newPlayerESP(player)
+    local folder = create("Folder", {
+        Name = "Player_" .. player.UserId,
+    }, GUI)
+
+    local box = create("Frame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+    }, folder)
+
+    local outline = create("UIStroke", {
+        Color = COLORS.Player,
+        Thickness = 1.5,
+    }, box)
+
+    local healthBG = makeScreenObject(
+        folder, UDim2.fromOffset(4, 50), Color3.fromRGB(35, 35, 35)
+    )
+
+    local healthFill = makeScreenObject(
+        healthBG, UDim2.new(1, 0, 1, 0), COLORS.Health
+    )
+
+    local distance = create("TextLabel", {
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(100, 20),
+        TextColor3 = COLORS.Text,
+        TextStrokeTransparency = 0,
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        Visible = false,
+    }, folder)
+
+    local highlight = Instance.new("Highlight")
+    highlight.FillColor = COLORS.Player
+    highlight.OutlineColor = COLORS.Player
+    highlight.FillTransparency = 0.75
+    highlight.Enabled = false
+    highlight.Parent = folder
+
+    return {
+        Folder = folder,
+        Box = box,
+        HealthBG = healthBG,
+        HealthFill = healthFill,
+        Distance = distance,
+        Highlight = highlight,
+    }
+end
+
+local function getRoot(character)
+    return character and (
+        character:FindFirstChild("HumanoidRootPart")
+        or character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("Torso")
+    )
+end
+
+local function hidePlayer(data)
+    data.Box.Visible = false
+    data.HealthBG.Visible = false
+    data.Distance.Visible = false
+    data.Highlight.Enabled = false
+end
+
+local function updatePlayer(player, data)
+    if not CONFIG.PlayerEnabled then
+        hidePlayer(data)
+        return
+    end
+
+    local character = player.Character
+    local root = getRoot(character)
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local myRoot = getRoot(LocalPlayer.Character)
+
+    if not root or not humanoid or not myRoot or humanoid.Health <= 0 then
+        hidePlayer(data)
+        return
+    end
+
+    local distance = (root.Position - myRoot.Position).Magnitude
+        / CONFIG.StudsPerMeter
+
+    if distance > CONFIG.PlayerRange then
+        hidePlayer(data)
+        return
+    end
+
+    local cf, size = character:GetBoundingBox()
+    local center, onScreen = Camera:WorldToViewportPoint(cf.Position)
+
+    if not onScreen or center.Z <= 0 then
+        hidePlayer(data)
+        return
+    end
+
+    local top = Camera:WorldToViewportPoint(
+        cf.Position + Vector3.new(0, size.Y / 2, 0)
+    )
+
+    local bottom = Camera:WorldToViewportPoint(
+        cf.Position - Vector3.new(0, size.Y / 2, 0)
+    )
+
+    local height = math.abs(bottom.Y - top.Y)
+    local width = height * 0.48
+
+    if CONFIG.PlayerBox then
+        data.Box.Position = UDim2.fromOffset(
+            center.X - width / 2,
+            center.Y - height / 2
+        )
+        data.Box.Size = UDim2.fromOffset(width, height)
+        data.Box.Visible = true
+    else
+        data.Box.Visible = false
+    end
+
+    if CONFIG.PlayerHealth then
+        local ratio = math.clamp(
+            humanoid.Health / humanoid.MaxHealth, 0, 1
+        )
+
+        data.HealthBG.Position = UDim2.fromOffset(
+            center.X - width / 2 - 7,
+            center.Y - height / 2
+        )
+
+        data.HealthBG.Size = UDim2.fromOffset(4, height)
+
+        data.HealthFill.AnchorPoint = Vector2.new(0, 1)
+        data.HealthFill.Position = UDim2.new(0, 0, 1, 0)
+        data.HealthFill.Size = UDim2.new(1, 0, ratio, 0)
+        data.HealthFill.BackgroundColor3 =
+            Color3.fromRGB(255 * (1-ratio), 255 * ratio, 60)
+
+        data.HealthBG.Visible = true
+    else
+        data.HealthBG.Visible = false
+    end
+
+    if CONFIG.PlayerDistance then
+        data.Distance.Text = string.format("%.0fM", distance)
+        data.Distance.Position = UDim2.fromOffset(
+            center.X - 30,
+            center.Y + height / 2
+        )
+        data.Distance.Visible = true
+    else
+        data.Distance.Visible = false
+    end
+
+    data.Highlight.Adornee = character
+    data.Highlight.Enabled = CONFIG.PlayerHighlight
+end
+
+-- Item ESP
+local function getItemPart(object)
+    if object:IsA("BasePart") then
+        return object
+    end
+
+    if object:IsA("Model") then
+        return object.PrimaryPart
+            or object:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    return object:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function newItemESP(object)
+    local part = getItemPart(object)
+    if not part then return nil end
+
+    local billboard = create("BillboardGui", {
+        Name = "ItemESP",
+        Size = UDim2.fromOffset(180, 42),
+        StudsOffset = Vector3.new(0, 2, 0),
+        AlwaysOnTop = true,
+        Enabled = false,
+        Adornee = part,
+    }, GUI)
+
+    local label = create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        TextColor3 = COLORS.Item,
+        TextStrokeTransparency = 0,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        Text = object.Name,
+    }, billboard)
+
+    local highlight = Instance.new("Highlight")
+    highlight.FillColor = COLORS.Item
+    highlight.OutlineColor = COLORS.Item
+    highlight.FillTransparency = 0.8
+    highlight.Adornee = object
+    highlight.Enabled = false
+    highlight.Parent = GUI
+
+    return {
+        Object = object,
+        Part = part,
+        Billboard = billboard,
+        Label = label,
+        Highlight = highlight,
+    }
+end
+
+local function updateItem(data, myRoot)
+    local object = data.Object
+    local part = data.Part
+
+    if not CONFIG.ItemEnabled or not object.Parent
+    or not part or not part.Parent then
+        data.Billboard.Enabled = false
+        data.Highlight.Enabled = false
+        return
+    end
+
+    local distance = (part.Position - myRoot.Position).Magnitude
+        / CONFIG.StudsPerMeter
+
+    local enabled = distance <= CONFIG.ItemRange
+
+    data.Billboard.Enabled = enabled and CONFIG.ItemName
+    data.Highlight.Enabled = enabled and CONFIG.ItemHighlight
+
+    if enabled then
+        data.Label.Text = string.format(
+            "%s\n%.0fM",
+            object.Name,
+            distance
+        )
+    end
+end
+
+-- Item folder from your map
+local droppedFolder = workspace:FindFirstChild("DroppedItems")
+
+local function registerItem(object)
+    if ItemCache[object] then return end
+
+    local data = newItemESP(object)
+    if data then
+        ItemCache[object] = data
+    end
+end
+
+if droppedFolder then
+    for _, object in ipairs(droppedFolder:GetChildren()) do
+        registerItem(object)
+    end
+
+    droppedFolder.ChildAdded:Connect(registerItem)
+
+    droppedFolder.ChildRemoved:Connect(function(object)
+        local data = ItemCache[object]
+        if data then
+            data.Billboard:Destroy()
+            data.Highlight:Destroy()
+            ItemCache[object] = nil
+        end
+    end)
+end
+
+-- Player registration
+local function registerPlayer(player)
+    if player == LocalPlayer or PlayerCache[player] then return end
+    PlayerCache[player] = newPlayerESP(player)
+end
+
+for _, player in ipairs(Players:GetPlayers()) do
+    registerPlayer(player)
+end
+
+Players.PlayerAdded:Connect(registerPlayer)
+
+Players.PlayerRemoving:Connect(function(player)
+    local data = PlayerCache[player]
+    if data then
+        data.Folder:Destroy()
+        PlayerCache[player] = nil
+    end
+end)
+
+-- Main update loop
+local elapsed = 0
+
+local connection
+connection = RunService.RenderStepped:Connect(function(dt)
+    elapsed += dt
+
+    if elapsed < CONFIG.UpdateInterval then
+        return
+    end
+
+    elapsed = 0
+
+    Camera = workspace.CurrentCamera
+
+    local myRoot = getRoot(LocalPlayer.Character)
+    if not myRoot then return end
+
+    for player, data in pairs(PlayerCache) do
+        updatePlayer(player, data)
+    end
+
+    for object, data in pairs(ItemCache) do
+        if not object.Parent then
+            data.Billboard:Destroy()
+            data.Highlight:Destroy()
+            ItemCache[object] = nil
+        else
+            updateItem(data, myRoot)
+        end
+    end
+end)
+
+GUI.Destroying:Connect(function()
+    if connection then
+        connection:Disconnect()
+    end
+end)
+
+print("Player + Item ESP loaded")
