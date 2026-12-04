@@ -1,80 +1,46 @@
-
 --==================================================
--- KINI ESP - FULL VERSION
--- PART 1/2
--- Roblox Studio LocalScript
+-- KINI ESP | PART 1/2
+-- Roblox Studio - LocalScript
 --==================================================
 
---==================================================
--- 01. SERVICES
---==================================================
-
+-- SERVICES
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local Camera = Workspace.CurrentCamera
-
 --==================================================
--- 02. CONFIGURATION
+-- CONFIG
 --==================================================
 
 local CONFIG = {
-    PlayerRange = 3000,
-    ItemRange = 500,
-
-    -- ปรับตามสเกลของเกม
-    StudsPerMeter = 1,
-
-    ItemUpdateRate = 0.15,
-
-    BoxColor = Color3.fromRGB(0, 255, 120),
-    HealthColor = Color3.fromRGB(0, 255, 80),
-    ItemColor = Color3.fromRGB(255, 210, 0),
-    HighlightColor = Color3.fromRGB(0, 255, 120),
-
-    BackgroundColor = Color3.fromRGB(20, 22, 28),
-    HeaderColor = Color3.fromRGB(30, 34, 44),
-    ButtonColor = Color3.fromRGB(38, 43, 54),
-    ActiveColor = Color3.fromRGB(25, 100, 70),
-    AccentColor = Color3.fromRGB(0, 190, 130),
+    PlayerDistance = 3000,
+    ItemDistance = 500,
+    UpdateRate = 0.03,
 }
-
---==================================================
--- 03. STATE
---==================================================
 
 local State = {
-    PlayerESP = true,
-    Box = true,
-    Health = true,
-    Distance = true,
-    PlayerHighlight = true,
-
-    ItemESP = true,
-    ItemName = true,
-    ItemHighlight = true,
-
-    Minimized = false,
     Closed = false,
+    Minimized = false,
+
+    BoxESP = true,
+    HighlightESP = true,
+    HealthESP = true,
+    DistanceESP = true,
+    ItemESP = true,
+    ItemHighlight = false,
 }
 
-local PlayerObjects = {}
-local ItemObjects = {}
+--==================================================
+-- CONNECTION STORAGE
+--==================================================
 
 local Connections = {}
-
-local PlayerUpdateConnection = nil
-local ItemUpdateRunning = false
-
---==================================================
--- 04. UTILITY
---==================================================
+local PlayerObjects = {}
+local ItemObjects = {}
 
 local function trackConnection(connection)
     table.insert(Connections, connection)
@@ -83,7 +49,7 @@ end
 
 local function disconnectAll()
     for _, connection in ipairs(Connections) do
-        if connection.Connected then
+        if connection and connection.Connected then
             connection:Disconnect()
         end
     end
@@ -91,542 +57,446 @@ local function disconnectAll()
     table.clear(Connections)
 end
 
-local function safeDestroy(instance)
-    if instance and instance.Parent then
-        instance:Destroy()
+local function safeDestroy(object)
+    if object then
+        pcall(function()
+            object:Destroy()
+        end)
     end
 end
 
-local function roundNumber(number)
-    return math.floor(number + 0.5)
-end
-
-local function getDistance(positionA, positionB)
-    local studs = (positionA - positionB).Magnitude
-    return studs / math.max(CONFIG.StudsPerMeter, 0.001)
-end
-
 --==================================================
--- 05. CREATE SCREEN GUI
+-- GUI
 --==================================================
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "KINI_ESP_GUI"
+ScreenGui.Name = "KINI_ESP"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.DisplayOrder = 100
 ScreenGui.Parent = PlayerGui
-
---==================================================
--- 06. MAIN WINDOW
---==================================================
 
 local Main = Instance.new("Frame")
 Main.Name = "Main"
-Main.Size = UDim2.fromOffset(280, 420)
-Main.Position = UDim2.new(0, 25, 0.2, 0)
-Main.BackgroundColor3 = CONFIG.BackgroundColor
+Main.Size = UDim2.fromOffset(300, 390)
+Main.Position = UDim2.new(0.5, -150, 0.5, -195)
+Main.BackgroundColor3 = Color3.fromRGB(20, 22, 29)
 Main.BorderSizePixel = 0
-Main.Active = true
 Main.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 10)
+MainCorner.CornerRadius = UDim.new(0, 12)
 MainCorner.Parent = Main
 
 local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Color3.fromRGB(65, 75, 95)
-MainStroke.Thickness = 1
+MainStroke.Color = Color3.fromRGB(65, 125, 255)
+MainStroke.Thickness = 1.5
 MainStroke.Parent = Main
 
 --==================================================
--- 07. HEADER
+-- HEADER
 --==================================================
 
 local Header = Instance.new("Frame")
-Header.Name = "Header"
-Header.Size = UDim2.new(1, 0, 0, 42)
-Header.BackgroundColor3 = CONFIG.HeaderColor
+Header.Size = UDim2.new(1, 0, 0, 45)
+Header.BackgroundColor3 = Color3.fromRGB(30, 34, 45)
 Header.BorderSizePixel = 0
-Header.Active = true
 Header.Parent = Main
 
 local HeaderCorner = Instance.new("UICorner")
-HeaderCorner.CornerRadius = UDim.new(0, 10)
+HeaderCorner.CornerRadius = UDim.new(0, 12)
 HeaderCorner.Parent = Header
 
-local HeaderCover = Instance.new("Frame")
-HeaderCover.Size = UDim2.new(1, 0, 0, 10)
-HeaderCover.Position = UDim2.new(0, 0, 1, -10)
-HeaderCover.BackgroundColor3 = CONFIG.HeaderColor
-HeaderCover.BorderSizePixel = 0
-HeaderCover.Parent = Header
-
 local Title = Instance.new("TextLabel")
-Title.Name = "Title"
-Title.Size = UDim2.new(1, -105, 1, 0)
+Title.Size = UDim2.new(1, -100, 1, 0)
 Title.Position = UDim2.fromOffset(12, 0)
 Title.BackgroundTransparency = 1
 Title.Text = "KINI ESP"
-Title.TextColor3 = Color3.new(1, 1, 1)
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextSize = 17
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 16
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = Header
 
---==================================================
--- 08. BUTTON FACTORY
---==================================================
+local MinButton = Instance.new("TextButton")
+MinButton.Size = UDim2.fromOffset(35, 30)
+MinButton.Position = UDim2.new(1, -78, 0, 7)
+MinButton.BackgroundColor3 = Color3.fromRGB(55, 60, 75)
+MinButton.Text = "—"
+MinButton.TextColor3 = Color3.new(1, 1, 1)
+MinButton.TextSize = 18
+MinButton.Font = Enum.Font.GothamBold
+MinButton.Parent = Header
 
-local function makeButton(parent, text, size, position, color)
-    local button = Instance.new("TextButton")
+local MinCorner = Instance.new("UICorner")
+MinCorner.CornerRadius = UDim.new(0, 7)
+MinCorner.Parent = MinButton
 
-    button.Size = size
-    button.Position = position
-    button.BackgroundColor3 = color or CONFIG.ButtonColor
-    button.Text = text
-    button.TextColor3 = Color3.new(1, 1, 1)
-    button.Font = Enum.Font.GothamBold
-    button.TextSize = 14
-    button.BorderSizePixel = 0
-    button.AutoButtonColor = true
-    button.Parent = parent
+local CloseButton = Instance.new("TextButton")
+CloseButton.Size = UDim2.fromOffset(35, 30)
+CloseButton.Position = UDim2.new(1, -39, 0, 7)
+CloseButton.BackgroundColor3 = Color3.fromRGB(190, 55, 65)
+CloseButton.Text = "X"
+CloseButton.TextColor3 = Color3.new(1, 1, 1)
+CloseButton.TextSize = 15
+CloseButton.Font = Enum.Font.GothamBold
+CloseButton.Parent = Header
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 6)
-    corner.Parent = button
-
-    return button
-end
-
-local MinButton = makeButton(
-    Header,
-    "−",
-    UDim2.fromOffset(30, 27),
-    UDim2.new(1, -68, 0, 7)
-)
-
-local CloseButton = makeButton(
-    Header,
-    "×",
-    UDim2.fromOffset(30, 27),
-    UDim2.new(1, -34, 0, 7),
-    Color3.fromRGB(150, 45, 50)
-)
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 7)
+CloseCorner.Parent = CloseButton
 
 --==================================================
--- 09. SCROLL CONTENT
+-- CONTENT
 --==================================================
 
 local Content = Instance.new("ScrollingFrame")
 Content.Name = "Content"
-Content.Size = UDim2.new(1, -12, 1, -52)
-Content.Position = UDim2.fromOffset(6, 47)
+Content.Position = UDim2.fromOffset(0, 50)
+Content.Size = UDim2.new(1, 0, 1, -55)
 Content.BackgroundTransparency = 1
 Content.BorderSizePixel = 0
 Content.ScrollBarThickness = 4
-Content.ScrollBarImageColor3 = Color3.fromRGB(100, 110, 130)
+Content.ScrollBarImageColor3 = Color3.fromRGB(80, 130, 255)
+Content.CanvasSize = UDim2.fromOffset(0, 0)
 Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Content.CanvasSize = UDim2.new(0, 0, 0, 0)
 Content.Parent = Main
 
-local Layout = Instance.new("UIListLayout")
-Layout.Padding = UDim.new(0, 6)
-Layout.SortOrder = Enum.SortOrder.LayoutOrder
-Layout.Parent = Content
-
 local ContentPadding = Instance.new("UIPadding")
-ContentPadding.PaddingBottom = UDim.new(0, 8)
-ContentPadding.PaddingTop = UDim.new(0, 4)
-ContentPadding.PaddingLeft = UDim.new(0, 4)
-ContentPadding.PaddingRight = UDim.new(0, 4)
+ContentPadding.PaddingTop = UDim.new(0, 5)
+ContentPadding.PaddingBottom = UDim.new(0, 10)
+ContentPadding.PaddingLeft = UDim.new(0, 10)
+ContentPadding.PaddingRight = UDim.new(0, 10)
 ContentPadding.Parent = Content
 
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.Padding = UDim.new(0, 7)
+ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ContentLayout.Parent = Content
+
 --==================================================
--- 10. SECTION FACTORY
+-- UI HELPERS
 --==================================================
 
-local function makeSection(text)
-    local label = Instance.new("TextLabel")
+local function createSection(text)
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, 0, 0, 28)
+    Label.BackgroundColor3 = Color3.fromRGB(35, 42, 58)
+    Label.Text = "  " .. text
+    Label.TextColor3 = Color3.fromRGB(120, 165, 255)
+    Label.TextSize = 13
+    Label.Font = Enum.Font.GothamBold
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Content
 
-    label.Size = UDim2.new(1, -4, 0, 28)
-    label.BackgroundColor3 = Color3.fromRGB(36, 42, 54)
-    label.Text = "   " .. text
-    label.TextColor3 = Color3.fromRGB(100, 200, 255)
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 13
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.BorderSizePixel = 0
-    label.Parent = Content
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(0, 6)
+    Corner.Parent = Label
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 5)
-    corner.Parent = label
-
-    return label
+    return Label
 end
 
---==================================================
--- 11. TOGGLE FACTORY
---==================================================
+local function createToggle(text, stateName)
+    local Button = Instance.new("TextButton")
+    Button.Size = UDim2.new(1, 0, 0, 35)
+    Button.BackgroundColor3 = Color3.fromRGB(38, 42, 53)
+    Button.Text = ""
+    Button.AutoButtonColor = false
+    Button.Parent = Content
 
-local function makeToggle(text, key)
-    local button = Instance.new("TextButton")
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(0, 7)
+    Corner.Parent = Button
 
-    button.Size = UDim2.new(1, -4, 0, 34)
-    button.BackgroundColor3 = CONFIG.ButtonColor
-    button.TextColor3 = Color3.new(1, 1, 1)
-    button.Font = Enum.Font.Gotham
-    button.TextSize = 12
-    button.TextXAlignment = Enum.TextXAlignment.Left
-    button.BorderSizePixel = 0
-    button.Parent = Content
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -65, 1, 0)
+    Label.Position = UDim2.fromOffset(10, 0)
+    Label.BackgroundTransparency = 1
+    Label.Text = text
+    Label.TextColor3 = Color3.fromRGB(235, 235, 240)
+    Label.TextSize = 13
+    Label.Font = Enum.Font.Gotham
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Button
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 5)
-    corner.Parent = button
+    local Switch = Instance.new("TextLabel")
+    Switch.Size = UDim2.fromOffset(43, 22)
+    Switch.Position = UDim2.new(1, -52, 0.5, -11)
+    Switch.BackgroundColor3 = Color3.fromRGB(75, 80, 90)
+    Switch.Text = ""
+    Switch.Parent = Button
+
+    local SwitchCorner = Instance.new("UICorner")
+    SwitchCorner.CornerRadius = UDim.new(1, 0)
+    SwitchCorner.Parent = Switch
+
+    local Dot = Instance.new("Frame")
+    Dot.Size = UDim2.fromOffset(16, 16)
+    Dot.Position = UDim2.fromOffset(3, 3)
+    Dot.BackgroundColor3 = Color3.new(1, 1, 1)
+    Dot.Parent = Switch
+
+    local DotCorner = Instance.new("UICorner")
+    DotCorner.CornerRadius = UDim.new(1, 0)
+    DotCorner.Parent = Dot
 
     local function refresh()
-        local enabled = State[key]
-
-        button.Text = "   " .. text .. "       " ..
-            (enabled and "เปิด" or "ปิด")
-
-        button.BackgroundColor3 = enabled
-            and CONFIG.ActiveColor
-            or CONFIG.ButtonColor
+        if State[stateName] then
+            Switch.BackgroundColor3 = Color3.fromRGB(55, 140, 255)
+            Dot.Position = UDim2.new(1, -19, 0, 3)
+        else
+            Switch.BackgroundColor3 = Color3.fromRGB(75, 80, 90)
+            Dot.Position = UDim2.fromOffset(3, 3)
+        end
     end
 
-    trackConnection(button.Activated:Connect(function()
-        State[key] = not State[key]
+    Button.Activated:Connect(function()
+        State[stateName] = not State[stateName]
         refresh()
-    end))
+    end)
 
     refresh()
-
-    return button
+    return Button
 end
 
---==================================================
--- 12. SLIDER FACTORY
---==================================================
+local function createSlider(text, configName, minValue, maxValue)
+    local Holder = Instance.new("Frame")
+    Holder.Size = UDim2.new(1, 0, 0, 55)
+    Holder.BackgroundColor3 = Color3.fromRGB(38, 42, 53)
+    Holder.Parent = Content
 
-local function makeSlider(text, key, minValue, maxValue)
-    local holder = Instance.new("Frame")
+    local Corner = Instance.new("UICorner")
+    Corner.CornerRadius = UDim.new(0, 7)
+    Corner.Parent = Holder
 
-    holder.Size = UDim2.new(1, -4, 0, 58)
-    holder.BackgroundColor3 = CONFIG.ButtonColor
-    holder.BorderSizePixel = 0
-    holder.Parent = Content
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.new(1, -20, 0, 25)
+    Label.Position = UDim2.fromOffset(10, 2)
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.TextSize = 12
+    Label.Font = Enum.Font.Gotham
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Holder
 
-    local corner = Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, 5)
-    corner.Parent = holder
+    local Bar = Instance.new("Frame")
+    Bar.Size = UDim2.new(1, -20, 0, 6)
+    Bar.Position = UDim2.fromOffset(10, 37)
+    Bar.BackgroundColor3 = Color3.fromRGB(70, 75, 90)
+    Bar.Parent = Holder
 
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -12, 0, 24)
-    label.Position = UDim2.fromOffset(8, 2)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = Color3.new(1, 1, 1)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 11
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = holder
+    local BarCorner = Instance.new("UICorner")
+    BarCorner.CornerRadius = UDim.new(1, 0)
+    BarCorner.Parent = Bar
 
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 8)
-    bar.Position = UDim2.fromOffset(10, 38)
-    bar.BackgroundColor3 = Color3.fromRGB(65, 70, 85)
-    bar.BorderSizePixel = 0
-    bar.Parent = holder
+    local Fill = Instance.new("Frame")
+    Fill.Size = UDim2.new(CONFIG[configName] / maxValue, 0, 1, 0)
+    Fill.BackgroundColor3 = Color3.fromRGB(70, 135, 255)
+    Fill.Parent = Bar
 
-    local barCorner = Instance.new("UICorner")
-    barCorner.CornerRadius = UDim.new(1, 0)
-    barCorner.Parent = bar
+    local FillCorner = Instance.new("UICorner")
+    FillCorner.CornerRadius = UDim.new(1, 0)
+    FillCorner.Parent = Fill
 
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new(0, 0, 1, 0)
-    fill.BackgroundColor3 = CONFIG.AccentColor
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-
-    local fillCorner = Instance.new("UICorner")
-    fillCorner.CornerRadius = UDim.new(1, 0)
-    fillCorner.Parent = fill
-
-    local dragging = false
-
-    local function refresh()
+    local function update(inputX)
         local percent = math.clamp(
-            (CONFIG[key] - minValue) / (maxValue - minValue),
+            (inputX - Bar.AbsolutePosition.X) / Bar.AbsoluteSize.X,
             0,
             1
         )
 
-        fill.Size = UDim2.new(percent, 0, 1, 0)
-        label.Text = text .. " : " .. CONFIG[key] .. " M"
-    end
-
-    local function setValue(inputX)
-        local width = bar.AbsoluteSize.X
-
-        if width <= 0 then
-            return
-        end
-
-        local percent = math.clamp(
-            (inputX - bar.AbsolutePosition.X) / width,
-            0,
-            1
-        )
-
-        CONFIG[key] = math.floor(
+        CONFIG[configName] = math.floor(
             minValue + (maxValue - minValue) * percent
         )
 
-        refresh()
+        Fill.Size = UDim2.new(percent, 0, 1, 0)
+        Label.Text = text .. " : " .. CONFIG[configName] .. " M"
     end
 
-    trackConnection(bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
+    Label.Text = text .. " : " .. CONFIG[configName] .. " M"
 
-            dragging = true
-            setValue(input.Position.X)
-        end
-    end))
-
-    trackConnection(UserInputService.InputChanged:Connect(function(input)
-        if not dragging then
-            return
-        end
-
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch then
-
-            setValue(input.Position.X)
-        end
-    end))
-
-    trackConnection(UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-
-            dragging = false
-        end
-    end))
-
-    refresh()
-
-    return holder
-end
-
---==================================================
--- 13. BUILD PLAYER MENU
---==================================================
-
-makeSection("ระบบมองตัวละคร")
-
-makeToggle("มองผู้เล่น", "PlayerESP")
-makeToggle("กรอบสี่เหลี่ยม", "Box")
-makeToggle("หลอดเลือดข้างตัว", "Health")
-makeToggle("ระยะห่างใต้เท้า", "Distance")
-makeToggle("ไฮไลท์ตัวละคร", "PlayerHighlight")
-
-makeSlider(
-    "ระยะมองผู้เล่น",
-    "PlayerRange",
-    0,
-    3000
-)
-
---==================================================
--- 14. BUILD ITEM MENU
---==================================================
-
-makeSection("ระบบมองไอเท็ม")
-
-makeToggle("มองไอเท็ม", "ItemESP")
-makeToggle("ชื่อไอเท็ม", "ItemName")
-makeToggle("ไฮไลท์ไอเท็ม", "ItemHighlight")
-
-makeSlider(
-    "ระยะมองไอเท็ม",
-    "ItemRange",
-    0,
-    500
-)
-
---==================================================
--- 15. DRAG SYSTEM
---==================================================
-
-local function makeDraggable(frame, handle)
     local dragging = false
-    local dragStart = nil
-    local startPosition = nil
 
-    trackConnection(handle.InputBegan:Connect(function(input)
+    Bar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-
+        or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
-            dragStart = input.Position
-            startPosition = frame.Position
+            update(input.Position.X)
         end
-    end))
+    end)
 
-    trackConnection(UserInputService.InputChanged:Connect(function(input)
-        if not dragging then
-            return
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            update(input.Position.X)
         end
+    end)
 
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch then
-
-            local delta = input.Position - dragStart
-
-            frame.Position = UDim2.new(
-                startPosition.X.Scale,
-                startPosition.X.Offset + delta.X,
-                startPosition.Y.Scale,
-                startPosition.Y.Offset + delta.Y
-            )
-        end
-    end))
-
-    trackConnection(UserInputService.InputEnded:Connect(function(input)
+    UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
-            or input.UserInputType == Enum.UserInputType.Touch then
-
+        or input.UserInputType == Enum.UserInputType.Touch then
             dragging = false
         end
-    end))
+    end)
+
+    return Holder
 end
 
-makeDraggable(Main, Header)
-
 --==================================================
--- 16. MINIMIZE CIRCLE
+-- PLAYER SETTINGS
 --==================================================
 
-local Mini = Instance.new("TextButton")
+createSection("ระบบผู้เล่น")
 
-Mini.Name = "MiniButton"
-Mini.Size = UDim2.fromOffset(54, 54)
-Mini.Position = Main.Position
-Mini.BackgroundColor3 = CONFIG.AccentColor
-Mini.Text = "K"
-Mini.TextColor3 = Color3.new(1, 1, 1)
-Mini.TextSize = 20
-Mini.Font = Enum.Font.GothamBold
-Mini.Visible = false
-Mini.BorderSizePixel = 0
-Mini.Parent = ScreenGui
+createToggle("กรอบสี่เหลี่ยมผู้เล่น", "BoxESP")
+createToggle("Highlight ผู้เล่น", "HighlightESP")
+createToggle("หลอดเลือดข้างตัว", "HealthESP")
+createToggle("แสดงระยะใต้เท้า", "DistanceESP")
+
+createSlider("ระยะมองผู้เล่น", "PlayerDistance", 0, 3000)
+
+--==================================================
+-- ITEM SETTINGS
+--==================================================
+
+createSection("ระบบไอเท็ม")
+
+createToggle("แสดงชื่อไอเท็ม", "ItemESP")
+createToggle("Highlight ไอเท็ม", "ItemHighlight")
+
+createSlider("ระยะมองไอเท็ม", "ItemDistance", 0, 500)
+
+--==================================================
+-- DRAG WINDOW
+--==================================================
+
+local dragging = false
+local dragStart
+local startPosition
+
+Header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+
+        dragging = true
+        dragStart = input.Position
+        startPosition = Main.Position
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch
+    ) then
+
+        local delta = input.Position - dragStart
+
+        Main.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+--==================================================
+-- MINIMIZE CIRCLE
+--==================================================
+
+local MiniCircle = Instance.new("TextButton")
+MiniCircle.Name = "KINI_Mini"
+MiniCircle.Size = UDim2.fromOffset(55, 55)
+MiniCircle.Position = UDim2.new(0, 20, 0.5, 0)
+MiniCircle.AnchorPoint = Vector2.new(0, 0.5)
+MiniCircle.BackgroundColor3 = Color3.fromRGB(35, 95, 210)
+MiniCircle.Text = "K"
+MiniCircle.TextColor3 = Color3.new(1, 1, 1)
+MiniCircle.TextSize = 22
+MiniCircle.Font = Enum.Font.GothamBold
+MiniCircle.Visible = false
+MiniCircle.Parent = ScreenGui
 
 local MiniCorner = Instance.new("UICorner")
 MiniCorner.CornerRadius = UDim.new(1, 0)
-MiniCorner.Parent = Mini
+MiniCorner.Parent = MiniCircle
 
 local MiniStroke = Instance.new("UIStroke")
-MiniStroke.Color = Color3.fromRGB(120, 255, 200)
+MiniStroke.Color = Color3.fromRGB(120, 175, 255)
 MiniStroke.Thickness = 2
-MiniStroke.Parent = Mini
+MiniStroke.Parent = MiniCircle
 
-makeDraggable(Mini, Mini)
-
-trackConnection(MinButton.Activated:Connect(function()
+MinButton.Activated:Connect(function()
     State.Minimized = true
-    Mini.Position = Main.Position
     Main.Visible = false
-    Mini.Visible = true
-end))
+    MiniCircle.Visible = true
+end)
 
-trackConnection(Mini.Activated:Connect(function()
+MiniCircle.Activated:Connect(function()
     State.Minimized = false
-    Main.Position = Mini.Position
+    MiniCircle.Visible = false
     Main.Visible = true
-    Mini.Visible = false
-end))
+end)
 
 --==================================================
--- 17. GUI CLOSE
+-- CLOSE
 --==================================================
 
-trackConnection(CloseButton.Activated:Connect(function()
+CloseButton.Activated:Connect(function()
     State.Closed = true
-    ScreenGui:Destroy()
-end))
+    disconnectAll()
+    safeDestroy(ScreenGui)
+end)
 
 --==================================================
--- 18. ESP OBJECT FACTORY
+-- KINI ESP | PART 2/2
+-- PLAYER ESP + ITEM ESP
+-- ไม่มี Zombie ESP
 --==================================================
 
-local function createPlayerObject()
-    local folder = Instance.new("Folder")
-    folder.Name = "KINI_Player_Object"
+--==================================================
+-- ESP CONTAINERS
+--==================================================
 
-    local box = Instance.new("Frame")
-    box.Name = "Box"
-    box.BackgroundTransparency = 1
-    box.BorderSizePixel = 0
-    box.Visible = false
-    box.Parent = folder
+local ESPFolder = Instance.new("Folder")
+ESPFolder.Name = "KINI_ESP_Objects"
+ESPFolder.Parent = ScreenGui
 
-    local boxStroke = Instance.new("UIStroke")
-    boxStroke.Color = CONFIG.BoxColor
-    boxStroke.Thickness = 1.5
-    boxStroke.Parent = box
+local ItemFolder = Instance.new("Folder")
+ItemFolder.Name = "KINI_Item_Objects"
+ItemFolder.Parent = ScreenGui
 
-    local healthBack = Instance.new("Frame")
-    healthBack.Name = "HealthBack"
-    healthBack.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-    healthBack.BorderSizePixel = 0
-    healthBack.Visible = false
-    healthBack.Parent = folder
+--==================================================
+-- DISTANCE
+--==================================================
 
-    local healthFill = Instance.new("Frame")
-    healthFill.Name = "HealthFill"
-    healthFill.BackgroundColor3 = CONFIG.HealthColor
-    healthFill.BorderSizePixel = 0
-    healthFill.Visible = false
-    healthFill.Parent = folder
+local function getDistance(position)
+    local character = LocalPlayer.Character
+    if not character then
+        return math.huge
+    end
 
-    local distance = Instance.new("TextLabel")
-    distance.Name = "Distance"
-    distance.Size = UDim2.fromOffset(120, 18)
-    distance.BackgroundTransparency = 1
-    distance.TextColor3 = Color3.new(1, 1, 1)
-    distance.TextStrokeTransparency = 0
-    distance.Font = Enum.Font.GothamBold
-    distance.TextSize = 12
-    distance.Visible = false
-    distance.Parent = folder
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not root then
+        return math.huge
+    end
 
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ESPHighlight"
-    highlight.FillColor = CONFIG.HighlightColor
-    highlight.OutlineColor = Color3.new(1, 1, 1)
-    highlight.FillTransparency = 0.75
-    highlight.OutlineTransparency = 0
-    highlight.Enabled = false
-    highlight.Parent = folder
-
-    folder.Parent = ScreenGui
-
-    return {
-        Folder = folder,
-        Box = box,
-        HealthBack = healthBack,
-        HealthFill = healthFill,
-        Distance = distance,
-        Highlight = highlight,
-    }
+    -- Roblox studs converted to approximate meters
+    return (root.Position - position).Magnitude
 end
 
 --==================================================
--- 19. CHARACTER HELPERS
+-- CHARACTER HELPERS
 --==================================================
 
 local function getCharacterRoot(character)
@@ -635,9 +505,6 @@ local function getCharacterRoot(character)
     end
 
     return character:FindFirstChild("HumanoidRootPart")
-        or character:FindFirstChild("UpperTorso")
-        or character:FindFirstChild("Torso")
-        or character:FindFirstChildWhichIsA("BasePart")
 end
 
 local function getCharacterHumanoid(character)
@@ -648,250 +515,143 @@ local function getCharacterHumanoid(character)
     return character:FindFirstChildOfClass("Humanoid")
 end
 
-local function hidePlayerObject(object)
-    object.Box.Visible = false
-    object.HealthBack.Visible = false
-    object.HealthFill.Visible = false
-    object.Distance.Visible = false
-    object.Highlight.Enabled = false
-end
-
 --==================================================
--- 20. SCREEN BOUNDS
+-- CREATE PLAYER OBJECT
 --==================================================
 
-local function getScreenBounds(character)
-    if not character or not character.Parent then
-        return nil
+local function createPlayerObject(player, character)
+    if not player or player == LocalPlayer then
+        return
     end
 
-    local success, cf, size = pcall(function()
-        return character:GetBoundingBox()
-    end)
-
-    if not success then
-        return nil
-    end
-
-    local half = size / 2
-
-    local corners = {
-        Vector3.new(-half.X, -half.Y, -half.Z),
-        Vector3.new(-half.X, -half.Y, half.Z),
-        Vector3.new(-half.X, half.Y, -half.Z),
-        Vector3.new(-half.X, half.Y, half.Z),
-        Vector3.new(half.X, -half.Y, -half.Z),
-        Vector3.new(half.X, -half.Y, half.Z),
-        Vector3.new(half.X, half.Y, -half.Z),
-        Vector3.new(half.X, half.Y, half.Z),
-    }
-
-    local minX = math.huge
-    local minY = math.huge
-    local maxX = -math.huge
-    local maxY = -math.huge
-    local valid = false
-
-    for _, corner in ipairs(corners) do
-        local worldPosition = cf:PointToWorldSpace(corner)
-        local screenPosition = Camera:WorldToViewportPoint(worldPosition)
-
-        if screenPosition.Z > 0 then
-            valid = true
-
-            minX = math.min(minX, screenPosition.X)
-            minY = math.min(minY, screenPosition.Y)
-            maxX = math.max(maxX, screenPosition.X)
-            maxY = math.max(maxY, screenPosition.Y)
-        end
-    end
-
-    if not valid then
-        return nil
-    end
-
-    if maxX - minX < 2 or maxY - minY < 2 then
-        return nil
-    end
-
-    return minX, minY, maxX, maxY
-end
-
---==================================================
--- END PART 1
---==================================================
--- ต่อจากส่วนนี้ด้วย PART 2
-
---==================================================
--- KINI ESP - FULL VERSION
--- PART 2/2
--- ต่อจาก END PART 1
---==================================================
-
---==================================================
--- 21. PLAYER ESP UPDATE
---==================================================
-
-local function updateCharacter(character, object)
-    if not character or not character.Parent then
-        safeDestroy(object.Folder)
-        return false
-    end
-
-    local root = getCharacterRoot(character)
-
-    if not root then
-        hidePlayerObject(object)
-        return true
-    end
-
-    local myCharacter = LocalPlayer.Character
-    local myRoot = getCharacterRoot(myCharacter)
-
-    if not myRoot then
-        hidePlayerObject(object)
-        return true
-    end
-
-    local distanceMeters = getDistance(
-        root.Position,
-        myRoot.Position
-    )
-
-    if not State.PlayerESP
-        or distanceMeters > CONFIG.PlayerRange then
-
-        hidePlayerObject(object)
-        return true
-    end
-
-    -- Highlight
-    object.Highlight.Adornee = character
-    object.Highlight.Enabled = State.PlayerHighlight
-
-    -- Bounding box
-    local minX, minY, maxX, maxY =
-        getScreenBounds(character)
-
-    if not minX then
-        object.Box.Visible = false
-        object.HealthBack.Visible = false
-        object.HealthFill.Visible = false
-        object.Distance.Visible = false
-        return true
-    end
-
-    local width = maxX - minX
-    local height = maxY - minY
-
-    -- Box
-    if State.Box then
-        object.Box.Visible = true
-        object.Box.Position = UDim2.fromOffset(minX, minY)
-        object.Box.Size = UDim2.fromOffset(width, height)
-    else
-        object.Box.Visible = false
-    end
-
-    -- Health bar
-    local humanoid = getCharacterHumanoid(character)
-
-    if State.Health and humanoid and humanoid.MaxHealth > 0 then
-        local percent = math.clamp(
-            humanoid.Health / humanoid.MaxHealth,
-            0,
-            1
-        )
-
-        object.HealthBack.Visible = true
-        object.HealthBack.Position = UDim2.fromOffset(
-            minX - 7,
-            minY
-        )
-        object.HealthBack.Size = UDim2.fromOffset(
-            4,
-            height
-        )
-
-        object.HealthFill.Visible = true
-        object.HealthFill.Position = UDim2.fromOffset(
-            minX - 7,
-            minY + height * (1 - percent)
-        )
-
-        object.HealthFill.Size = UDim2.fromOffset(
-            4,
-            height * percent
-        )
-
-        if percent > 0.5 then
-            object.HealthFill.BackgroundColor3 =
-                Color3.fromRGB(0, 255, 80)
-        elseif percent > 0.25 then
-            object.HealthFill.BackgroundColor3 =
-                Color3.fromRGB(255, 200, 0)
-        else
-            object.HealthFill.BackgroundColor3 =
-                Color3.fromRGB(255, 50, 50)
-        end
-    else
-        object.HealthBack.Visible = false
-        object.HealthFill.Visible = false
-    end
-
-    -- Distance under feet
-    if State.Distance then
-        object.Distance.Visible = true
-
-        object.Distance.Position = UDim2.fromOffset(
-            minX + width / 2 - 60,
-            maxY + 2
-        )
-
-        object.Distance.Text = string.format(
-            "%.0f M",
-            distanceMeters
-        )
-    else
-        object.Distance.Visible = false
-    end
-
-    return true
-end
-
---==================================================
--- 22. PLAYER REGISTRATION
---==================================================
-
-local function addCharacter(character)
     if not character then
         return
     end
 
-    if character == LocalPlayer.Character then
-        return
+    if PlayerObjects[player] then
+        safeDestroy(PlayerObjects[player].Highlight)
+        safeDestroy(PlayerObjects[player].Box)
+        safeDestroy(PlayerObjects[player].Health)
+        safeDestroy(PlayerObjects[player].Distance)
     end
 
-    if PlayerObjects[character] then
-        return
-    end
+    local Box = Instance.new("BillboardGui")
+    Box.Name = "PlayerBox"
+    Box.Adornee = getCharacterRoot(character)
+    Box.Size = UDim2.fromOffset(110, 150)
+    Box.StudsOffset = Vector3.new(0, 0, 0)
+    Box.AlwaysOnTop = true
+    Box.Enabled = false
+    Box.Parent = ESPFolder
 
-    PlayerObjects[character] = createPlayerObject()
-end
+    local Frame = Instance.new("Frame")
+    Frame.Name = "Box"
+    Frame.Size = UDim2.fromScale(1, 1)
+    Frame.BackgroundTransparency = 1
+    Frame.BorderSizePixel = 0
+    Frame.Parent = Box
 
-local function removeCharacter(character)
-    local object = PlayerObjects[character]
+    local FrameStroke = Instance.new("UIStroke")
+    FrameStroke.Color = Color3.fromRGB(50, 220, 120)
+    FrameStroke.Thickness = 1.5
+    FrameStroke.Parent = Frame
 
-    if not object then
-        return
-    end
+    -- Health bar
+    local Health = Instance.new("BillboardGui")
+    Health.Name = "HealthBar"
+    Health.Adornee = getCharacterRoot(character)
+    Health.Size = UDim2.fromOffset(7, 120)
+    Health.StudsOffset = Vector3.new(-2.5, 0, 0)
+    Health.AlwaysOnTop = true
+    Health.Enabled = false
+    Health.Parent = ESPFolder
 
-    safeDestroy(object.Folder)
-    PlayerObjects[character] = nil
+    local HealthBackground = Instance.new("Frame")
+    HealthBackground.Size = UDim2.fromScale(1, 1)
+    HealthBackground.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    HealthBackground.BorderSizePixel = 0
+    HealthBackground.Parent = Health
+
+    local HealthFill = Instance.new("Frame")
+    HealthFill.Name = "Fill"
+    HealthFill.AnchorPoint = Vector2.new(0, 1)
+    HealthFill.Position = UDim2.fromScale(0, 1)
+    HealthFill.Size = UDim2.fromScale(1, 1)
+    HealthFill.BackgroundColor3 = Color3.fromRGB(50, 230, 90)
+    HealthFill.BorderSizePixel = 0
+    HealthFill.Parent = HealthBackground
+
+    -- Distance
+    local Distance = Instance.new("BillboardGui")
+    Distance.Name = "PlayerDistance"
+    Distance.Adornee = getCharacterRoot(character)
+    Distance.Size = UDim2.fromOffset(100, 25)
+    Distance.StudsOffset = Vector3.new(0, -4, 0)
+    Distance.AlwaysOnTop = true
+    Distance.Enabled = false
+    Distance.Parent = ESPFolder
+
+    local DistanceText = Instance.new("TextLabel")
+    DistanceText.Size = UDim2.fromScale(1, 1)
+    DistanceText.BackgroundTransparency = 1
+    DistanceText.TextColor3 = Color3.fromRGB(255, 255, 255)
+    DistanceText.TextStrokeTransparency = 0
+    DistanceText.TextSize = 13
+    DistanceText.Font = Enum.Font.GothamBold
+    DistanceText.Text = "0 M"
+    DistanceText.Parent = Distance
+
+    -- Highlight
+    local Highlight = Instance.new("Highlight")
+    Highlight.Name = "PlayerHighlight"
+    Highlight.Adornee = character
+    Highlight.FillColor = Color3.fromRGB(40, 140, 255)
+    Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    Highlight.FillTransparency = 0.65
+    Highlight.OutlineTransparency = 0
+    Highlight.Enabled = false
+    Highlight.Parent = Workspace
+
+    PlayerObjects[player] = {
+        Character = character,
+        Box = Box,
+        BoxFrame = Frame,
+        Health = Health,
+        HealthFill = HealthFill,
+        Distance = Distance,
+        DistanceText = DistanceText,
+        Highlight = Highlight,
+    }
 end
 
 --==================================================
--- 23. PLAYER CONNECTIONS
+-- REMOVE PLAYER OBJECT
+--==================================================
+
+local function removeCharacter(character)
+    for player, object in pairs(PlayerObjects) do
+        if object.Character == character then
+            safeDestroy(object.Box)
+            safeDestroy(object.Health)
+            safeDestroy(object.Distance)
+            safeDestroy(object.Highlight)
+
+            PlayerObjects[player] = nil
+        end
+    end
+end
+
+local function addCharacter(character)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character == character then
+            createPlayerObject(player, character)
+            return
+        end
+    end
+end
+
+--==================================================
+-- PLAYER CONNECTIONS
 --==================================================
 
 local function hookPlayer(player)
@@ -925,94 +685,105 @@ trackConnection(Players.PlayerAdded:Connect(function(player)
 end))
 
 trackConnection(Players.PlayerRemoving:Connect(function(player)
-    if player.Character then
-        removeCharacter(player.Character)
+    if PlayerObjects[player] then
+        local object = PlayerObjects[player]
+
+        safeDestroy(object.Box)
+        safeDestroy(object.Health)
+        safeDestroy(object.Distance)
+        safeDestroy(object.Highlight)
+
+        PlayerObjects[player] = nil
     end
 end))
 
 --==================================================
--- 24. ZOMBIE DISCOVERY
+-- PLAYER ESP UPDATE
 --==================================================
 
-local ZombieFolder = Workspace:FindFirstChild("Zombies")
+local function updatePlayerESP()
+    for player, object in pairs(PlayerObjects) do
+        local character = object.Character
+        local root = getCharacterRoot(character)
+        local humanoid = getCharacterHumanoid(character)
 
-local function isCharacterModel(instance)
-    if not instance:IsA("Model") then
-        return false
-    end
+        if not root or not humanoid or humanoid.Health <= 0 then
+            object.Box.Enabled = false
+            object.Health.Enabled = false
+            object.Distance.Enabled = false
+            object.Highlight.Enabled = false
+            continue
+        end
 
-    return getCharacterRoot(instance) ~= nil
-end
+        local distance = getDistance(root.Position)
+        local inRange = distance <= CONFIG.PlayerDistance
 
-if ZombieFolder then
-    for _, zombie in ipairs(ZombieFolder:GetChildren()) do
-        if isCharacterModel(zombie) then
-            addCharacter(zombie)
+        -- Box
+        object.Box.Enabled = State.BoxESP and inRange
+
+        -- Health
+        object.Health.Enabled = State.HealthESP and inRange
+
+        if humanoid.MaxHealth > 0 then
+            local percent = math.clamp(
+                humanoid.Health / humanoid.MaxHealth,
+                0,
+                1
+            )
+
+            object.HealthFill.Size = UDim2.fromScale(1, percent)
+
+            if percent > 0.6 then
+                object.HealthFill.BackgroundColor3 =
+                    Color3.fromRGB(50, 230, 90)
+            elseif percent > 0.3 then
+                object.HealthFill.BackgroundColor3 =
+                    Color3.fromRGB(255, 200, 50)
+            else
+                object.HealthFill.BackgroundColor3 =
+                    Color3.fromRGB(255, 60, 60)
+            end
+        end
+
+        -- Distance
+        object.Distance.Enabled = State.DistanceESP and inRange
+        object.DistanceText.Text = math.floor(distance + 0.5) .. " M"
+
+        -- Highlight
+        object.Highlight.Enabled = State.HighlightESP and inRange
+
+        -- Update Adornee after respawn/root replacement
+        if object.Box.Adornee ~= root then
+            object.Box.Adornee = root
+            object.Health.Adornee = root
+            object.Distance.Adornee = root
+        end
+
+        if object.Highlight.Adornee ~= character then
+            object.Highlight.Adornee = character
         end
     end
-
-    trackConnection(ZombieFolder.ChildAdded:Connect(function(zombie)
-        task.wait(0.1)
-
-        if isCharacterModel(zombie) then
-            addCharacter(zombie)
-        end
-    end))
-
-    trackConnection(ZombieFolder.ChildRemoved:Connect(function(zombie)
-        removeCharacter(zombie)
-    end))
 end
 
 --==================================================
--- 25. ITEM ESP OBJECT
+-- ITEM ESP
 --==================================================
 
-local function createItemObject(item)
-    local folder = Instance.new("Folder")
-    folder.Name = "KINI_Item_Object"
-
-    local label = Instance.new("TextLabel")
-    label.Name = "ItemName"
-
-    label.Size = UDim2.fromOffset(180, 20)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = CONFIG.ItemColor
-    label.TextStrokeTransparency = 0
-    label.Font = Enum.Font.GothamBold
-    label.TextSize = 12
-    label.Visible = false
-    label.Parent = folder
-
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ItemHighlight"
-
-    highlight.FillColor = CONFIG.ItemColor
-    highlight.OutlineColor = Color3.new(1, 1, 1)
-    highlight.FillTransparency = 0.7
-    highlight.OutlineTransparency = 0
-    highlight.Enabled = false
-    highlight.Parent = folder
-
-    folder.Parent = ScreenGui
-
-    return {
-        Folder = folder,
-        Label = label,
-        Highlight = highlight,
-        Item = item,
-    }
-end
-
---==================================================
--- 26. FIND ITEM PART
---==================================================
-
-local function findItemPart(item)
-    if not item then
-        return nil
+local function getItemName(item)
+    if item:IsA("Tool") then
+        return item.Name
     end
 
+    local nameValue = item:FindFirstChild("DisplayName")
+
+    if nameValue and nameValue:IsA("StringValue") then
+        return nameValue.Value
+    end
+
+    return item.Name
+end
+
+local function getItemPart(item)
     if item:IsA("BasePart") then
         return item
     end
@@ -1022,199 +793,180 @@ local function findItemPart(item)
             or item:FindFirstChildWhichIsA("BasePart", true)
     end
 
+    if item:IsA("Tool") then
+        return item:FindFirstChildWhichIsA("BasePart")
+    end
+
     return item:FindFirstChildWhichIsA("BasePart", true)
 end
 
 --==================================================
--- 27. ITEM REGISTRATION
+-- CREATE ITEM OBJECT
 --==================================================
 
-local function addItem(item)
-    if not item then
-        return
-    end
-
+local function createItemObject(item)
     if ItemObjects[item] then
         return
     end
 
-    if not item:IsA("Model")
-        and not item:IsA("BasePart") then
+    local part = getItemPart(item)
+
+    if not part then
         return
     end
 
-    if not findItemPart(item) then
-        return
-    end
+    local Billboard = Instance.new("BillboardGui")
+    Billboard.Name = "ItemESP"
+    Billboard.Adornee = part
+    Billboard.Size = UDim2.fromOffset(150, 30)
+    Billboard.StudsOffset = Vector3.new(0, 2, 0)
+    Billboard.AlwaysOnTop = true
+    Billboard.Enabled = false
+    Billboard.Parent = ItemFolder
 
-    ItemObjects[item] = createItemObject(item)
+    local Label = Instance.new("TextLabel")
+    Label.Size = UDim2.fromScale(1, 1)
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Color3.fromRGB(255, 220, 80)
+    Label.TextStrokeTransparency = 0
+    Label.TextSize = 13
+    Label.Font = Enum.Font.GothamBold
+    Label.Text = getItemName(item)
+    Label.Parent = Billboard
+
+    local Highlight = Instance.new("Highlight")
+    Highlight.Name = "ItemHighlight"
+    Highlight.Adornee = item
+    Highlight.FillColor = Color3.fromRGB(255, 190, 40)
+    Highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    Highlight.FillTransparency = 0.7
+    Highlight.Enabled = false
+    Highlight.Parent = Workspace
+
+    ItemObjects[item] = {
+        Billboard = Billboard,
+        Label = Label,
+        Highlight = Highlight,
+    }
 end
 
-local function removeItem(item)
+--==================================================
+-- REMOVE ITEM OBJECT
+--==================================================
+
+local function removeItemObject(item)
     local object = ItemObjects[item]
 
     if not object then
         return
     end
 
-    safeDestroy(object.Folder)
+    safeDestroy(object.Billboard)
+    safeDestroy(object.Highlight)
+
     ItemObjects[item] = nil
 end
 
 --==================================================
--- 28. DROPPED ITEMS FOLDER
+-- ITEM DISCOVERY
 --==================================================
 
-local DroppedFolder = Workspace:FindFirstChild("DroppedItems")
+local DroppedItems = Workspace:FindFirstChild("DroppedItems")
 
-if DroppedFolder then
-    for _, item in ipairs(DroppedFolder:GetChildren()) do
-        addItem(item)
+local function scanItems()
+    if not DroppedItems then
+        DroppedItems = Workspace:FindFirstChild("DroppedItems")
     end
 
-    trackConnection(DroppedFolder.ChildAdded:Connect(function(item)
-        task.wait(0.1)
+    if not DroppedItems then
+        return
+    end
 
-        if not State.Closed then
-            addItem(item)
+    for _, item in ipairs(DroppedItems:GetChildren()) do
+        if not ItemObjects[item] then
+            createItemObject(item)
         end
+    end
+
+    for item in pairs(ItemObjects) do
+        if not item.Parent then
+            removeItemObject(item)
+        end
+    end
+end
+
+if DroppedItems then
+    trackConnection(DroppedItems.ChildAdded:Connect(function(item)
+        task.defer(function()
+            if item.Parent then
+                createItemObject(item)
+            end
+        end)
     end))
 
-    trackConnection(DroppedFolder.ChildRemoved:Connect(function(item)
-        removeItem(item)
+    trackConnection(DroppedItems.ChildRemoved:Connect(function(item)
+        removeItemObject(item)
     end))
 end
 
 --==================================================
--- 29. ITEM ESP UPDATE
+-- ITEM UPDATE
 --==================================================
 
-local function updateItem(item, object)
-    if not item or not item.Parent then
-        safeDestroy(object.Folder)
-        return false
-    end
+local function updateItemESP()
+    for item, object in pairs(ItemObjects) do
+        local part = getItemPart(item)
 
-    local part = findItemPart(item)
-
-    if not part then
-        object.Label.Visible = false
-        object.Highlight.Enabled = false
-        return true
-    end
-
-    local myCharacter = LocalPlayer.Character
-    local myRoot = getCharacterRoot(myCharacter)
-
-    if not myRoot then
-        object.Label.Visible = false
-        object.Highlight.Enabled = false
-        return true
-    end
-
-    local distanceMeters = getDistance(
-        part.Position,
-        myRoot.Position
-    )
-
-    local enabled = State.ItemESP
-        and distanceMeters <= CONFIG.ItemRange
-
-    if not enabled then
-        object.Label.Visible = false
-        object.Highlight.Enabled = false
-        return true
-    end
-
-    -- Highlight
-    object.Highlight.Adornee = item
-    object.Highlight.Enabled = State.ItemHighlight
-
-    -- Screen position
-    local screenPosition, onScreen =
-        Camera:WorldToViewportPoint(
-            part.Position + Vector3.new(0, 2, 0)
-        )
-
-    if onScreen and screenPosition.Z > 0 then
-        if State.ItemName then
-            object.Label.Visible = true
-
-            object.Label.Position = UDim2.fromOffset(
-                screenPosition.X - 90,
-                screenPosition.Y
-            )
-
-            object.Label.Text = string.format(
-                "%s [%.0f M]",
-                item.Name,
-                distanceMeters
-            )
-        else
-            object.Label.Visible = false
+        if not part or not item.Parent then
+            object.Billboard.Enabled = false
+            object.Highlight.Enabled = false
+            continue
         end
-    else
-        object.Label.Visible = false
-    end
 
-    return true
+        local distance = getDistance(part.Position)
+        local inRange = distance <= CONFIG.ItemDistance
+
+        object.Billboard.Enabled = State.ItemESP and inRange
+        object.Highlight.Enabled = State.ItemHighlight and inRange
+
+        object.Label.Text =
+            getItemName(item) .. " [" ..
+            math.floor(distance + 0.5) .. " M]"
+
+        if object.Billboard.Adornee ~= part then
+            object.Billboard.Adornee = part
+        end
+
+        if object.Highlight.Adornee ~= item then
+            object.Highlight.Adornee = item
+        end
+    end
 end
 
 --==================================================
--- 30. PLAYER RENDER LOOP
+-- MAIN UPDATE LOOP
 --==================================================
 
-PlayerUpdateConnection =
-    RunService:BindToRenderStep(
-        "KINI_Player_ESP",
-        Enum.RenderPriority.Camera.Value + 1,
-        function()
-            if State.Closed then
-                return
-            end
+local scanTimer = 0
 
-            Camera = Workspace.CurrentCamera or Camera
-
-            for character, object in pairs(PlayerObjects) do
-                local alive = updateCharacter(
-                    character,
-                    object
-                )
-
-                if not alive then
-                    PlayerObjects[character] = nil
-                end
-            end
-        end
-    )
-
---==================================================
--- 31. ITEM UPDATE LOOP
---==================================================
-
-ItemUpdateRunning = true
-
-task.spawn(function()
-    while ScreenGui.Parent
-        and not State.Closed
-        and ItemUpdateRunning do
-
-        task.wait(CONFIG.ItemUpdateRate)
-
-        Camera = Workspace.CurrentCamera or Camera
-
-        for item, object in pairs(ItemObjects) do
-            local alive = updateItem(item, object)
-
-            if not alive then
-                ItemObjects[item] = nil
-            end
-        end
+trackConnection(RunService.RenderStepped:Connect(function(deltaTime)
+    if State.Closed then
+        return
     end
-end)
+
+    updatePlayerESP()
+    updateItemESP()
+
+    scanTimer += deltaTime
+
+    if scanTimer >= CONFIG.UpdateRate then
+        scanTimer = 0
+        scanItems()
+    end
+end))
 
 --==================================================
--- 32. CLEANUP
+-- CLEANUP
 --==================================================
 
 local function cleanup()
@@ -1223,45 +975,38 @@ local function cleanup()
     end
 
     State.Closed = true
-    ItemUpdateRunning = false
-
-    pcall(function()
-        RunService:UnbindFromRenderStep(
-            "KINI_Player_ESP"
-        )
-    end)
 
     disconnectAll()
 
-    for character, object in pairs(PlayerObjects) do
-        safeDestroy(object.Folder)
-        PlayerObjects[character] = nil
+    for player, object in pairs(PlayerObjects) do
+        safeDestroy(object.Box)
+        safeDestroy(object.Health)
+        safeDestroy(object.Distance)
+        safeDestroy(object.Highlight)
+
+        PlayerObjects[player] = nil
     end
 
     for item, object in pairs(ItemObjects) do
-        safeDestroy(object.Folder)
+        safeDestroy(object.Billboard)
+        safeDestroy(object.Highlight)
+
         ItemObjects[item] = nil
     end
 
-    table.clear(PlayerObjects)
-    table.clear(ItemObjects)
+    safeDestroy(ScreenGui)
 end
 
+--==================================================
+-- FINAL
+--==================================================
+
 trackConnection(ScreenGui.Destroying:Connect(function()
-    cleanup()
+    if not State.Closed then
+        cleanup()
+    end
 end))
 
---==================================================
--- 33. STARTUP
---==================================================
-
-print("====================================")
 print("[KINI ESP] Loaded successfully")
-print("[KINI ESP] Player ESP: Ready")
-print("[KINI ESP] Item ESP: Ready")
-print("[KINI ESP] GUI: Ready")
-print("====================================")
-
---==================================================
--- END PART 2
---==================================================
+print("[KINI ESP] Player ESP + Item ESP")
+print("[KINI ESP] Zombie ESP disabled")
