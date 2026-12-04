@@ -1,0 +1,642 @@
+--[[
+    🛡️ ESP PRO v5.0 - Fixed Edition
+    ✅ แก้ข้อความสีแดง "?? ADMIN" 
+    ✅ แก้ ESP ตามตัวละครไม่ทัน (ใช้ HumanoidRootPart โดยตรง)
+    ✅ แก้ ESP ติดบ้างไม่ติดบ้าง (เช็ค Character ทุกเฟรม)
+    ✅ Box + Health Bar + Distance ใต้เท้า
+]]
+
+-- ==================== PROTECT GUI ====================
+local function ProtectGUI(gui)
+    if syn and syn.protectgui then
+        pcall(function() syn.protectgui(gui) end)
+    end
+    local parent = (gethui and gethui()) or game:GetService("CoreGui")
+    gui.Parent = parent
+    return gui
+end
+
+-- ==================== SERVICES ====================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+-- ==================== SETTINGS ====================
+local Settings = {
+    Enabled = true,
+    ShowName = true,
+    ShowBox = true,
+    ShowGlow = true,
+    ShowHealth = true,
+    ShowDistance = true,
+    MaxDistance = 3000,
+    BoxHeightOffset = 0,
+    GlowColor = Color3.fromRGB(0, 150, 255),
+    HealthColor = Color3.fromRGB(0, 255, 0),
+    TextSize = 14,
+    -- Admin Detection (แก้ไข: ตรวจจับแม่นยำขึ้น)
+    AdminNames = {"[dev]", "[gm]", "[admin]", "[mod]", "[owner]", "[creator]", "[staff]", "[helper]", "dev_", "gm_", "admin_", "moderator_", "owner_"},
+    AdminColor = Color3.fromRGB(255, 50, 50),
+}
+
+-- ==================== GUI SETUP ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ESP_PRO_" .. tostring(math.random(100000, 999999))
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ProtectGUI(ScreenGui)
+
+-- Notification Frame
+local NotifFrame = Instance.new("Frame")
+NotifFrame.Name = "NotifFrame"
+NotifFrame.Size = UDim2.new(0, 280, 0, 80)
+NotifFrame.Position = UDim2.new(1, -290, 1, -90)
+NotifFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 30)
+NotifFrame.BackgroundTransparency = 0.15
+NotifFrame.BorderSizePixel = 0
+NotifFrame.Visible = false
+NotifFrame.Parent = ScreenGui
+
+local NotifCorner = Instance.new("UICorner")
+NotifCorner.CornerRadius = UDim.new(0, 12)
+NotifCorner.Parent = NotifFrame
+
+local NotifStroke = Instance.new("UIStroke")
+NotifStroke.Color = Color3.fromRGB(255, 50, 50)
+NotifStroke.Thickness = 2
+NotifStroke.Transparency = 0.3
+NotifStroke.Parent = NotifFrame
+
+local NotifTitle = Instance.new("TextLabel")
+NotifTitle.Size = UDim2.new(1, -20, 0, 25)
+NotifTitle.Position = UDim2.new(0, 10, 0, 5)
+NotifTitle.BackgroundTransparency = 1
+NotifTitle.Text = "⚠️ ตรวจพบ DEV/GM/Admin!"
+NotifTitle.TextColor3 = Color3.fromRGB(255, 80, 80)
+NotifTitle.Font = Enum.Font.GothamBold
+NotifTitle.TextSize = 14
+NotifTitle.TextXAlignment = Enum.TextXAlignment.Left
+NotifTitle.Parent = NotifFrame
+
+local NotifText = Instance.new("TextLabel")
+NotifText.Size = UDim2.new(1, -20, 0, 40)
+NotifText.Position = UDim2.new(0, 10, 0, 30)
+NotifText.BackgroundTransparency = 1
+NotifText.Text = ""
+NotifText.TextColor3 = Color3.fromRGB(255, 255, 255)
+NotifText.Font = Enum.Font.Gotham
+NotifText.TextSize = 12
+NotifText.TextWrapped = true
+NotifText.TextXAlignment = Enum.TextXAlignment.Left
+NotifText.TextYAlignment = Enum.TextYAlignment.Top
+NotifText.Parent = NotifFrame
+
+local NotifClose = Instance.new("TextButton")
+NotifClose.Size = UDim2.new(0, 25, 0, 25)
+NotifClose.Position = UDim2.new(1, -30, 0, 5)
+NotifClose.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+NotifClose.Text = "×"
+NotifClose.TextColor3 = Color3.fromRGB(255, 255, 255)
+NotifClose.Font = Enum.Font.GothamBold
+NotifClose.TextSize = 18
+NotifClose.BorderSizePixel = 0
+NotifClose.Parent = NotifFrame
+local CloseCorner = Instance.new("UICorner")
+CloseCorner.CornerRadius = UDim.new(0, 6)
+CloseCorner.Parent = NotifClose
+
+NotifClose.MouseButton1Click:Connect(function()
+    NotifFrame.Visible = false
+end)
+
+-- Main Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 240, 0, 420)
+MainFrame.Position = UDim2.new(0, 15, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 18, 28)
+MainFrame.BackgroundTransparency = 0.1
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 16)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = Color3.fromRGB(0, 150, 255)
+MainStroke.Thickness = 2
+MainStroke.Transparency = 0.5
+MainStroke.Parent = MainFrame
+
+-- Toggle Circle
+local ToggleCircle = Instance.new("Frame")
+ToggleCircle.Size = UDim2.new(0, 55, 0, 55)
+ToggleCircle.Position = UDim2.new(0, 15, 0, 15)
+ToggleCircle.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+ToggleCircle.BorderSizePixel = 0
+ToggleCircle.Active = true
+ToggleCircle.Parent = ScreenGui
+
+local CircleCorner = Instance.new("UICorner")
+CircleCorner.CornerRadius = UDim.new(1, 0)
+CircleCorner.Parent = ToggleCircle
+
+local CircleStroke = Instance.new("UIStroke")
+CircleStroke.Thickness = 3
+CircleStroke.Color = Color3.fromRGB(255, 255, 255)
+CircleStroke.Transparency = 0.3
+CircleStroke.Parent = ToggleCircle
+
+local CircleLabel = Instance.new("TextLabel")
+CircleLabel.Size = UDim2.new(1, 0, 1, 0)
+CircleLabel.BackgroundTransparency = 1
+CircleLabel.Text = "ESP"
+CircleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+CircleLabel.Font = Enum.Font.GothamBold
+CircleLabel.TextSize = 16
+CircleLabel.Parent = ToggleCircle
+
+-- ลากวงกลม
+local dragging, dragInput, dragStart, startPos
+ToggleCircle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = ToggleCircle.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+                local delta = (input.Position - dragStart).Magnitude
+                if delta < 10 then
+                    MainFrame.Visible = not MainFrame.Visible
+                end
+            end
+        end)
+    end
+end)
+ToggleCircle.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        ToggleCircle.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- Title
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -20, 0, 40)
+Title.Position = UDim2.new(0, 10, 0, 5)
+Title.BackgroundTransparency = 1
+Title.Text = "🔮 ESP PRO v5.0"
+Title.TextColor3 = Color3.fromRGB(0, 200, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.Parent = MainFrame
+
+-- สร้างปุ่ม Toggle
+local function CreateToggle(text, y, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 35)
+    btn.Position = UDim2.new(0, 10, 0, y)
+    btn.BackgroundColor3 = Color3.fromRGB(35, 35, 55)
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 13
+    btn.Text = text
+    btn.BorderSizePixel = 0
+    btn.Parent = MainFrame
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = btn
+    
+    local state = true
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.Text = text .. ": " .. (state and "ON" or "OFF")
+        btn.BackgroundColor3 = state and Color3.fromRGB(35, 35, 55) or Color3.fromRGB(55, 25, 25)
+        callback(state)
+    end)
+    return btn
+end
+
+-- สร้าง Slider
+local function CreateSlider(text, y, min, max, default, callback)
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -20, 0, 20)
+    label.Position = UDim2.new(0, 10, 0, y)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.fromRGB(180, 180, 200)
+    label.Font = Enum.Font.Gotham
+    label.TextSize = 12
+    label.Text = text .. ": " .. default
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = MainFrame
+    
+    local sliderBg = Instance.new("Frame")
+    sliderBg.Size = UDim2.new(1, -20, 0, 6)
+    sliderBg.Position = UDim2.new(0, 10, 0, y + 22)
+    sliderBg.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
+    sliderBg.BorderSizePixel = 0
+    sliderBg.Parent = MainFrame
+    
+    local bgCorner = Instance.new("UICorner")
+    bgCorner.CornerRadius = UDim.new(1, 0)
+    bgCorner.Parent = sliderBg
+    
+    local sliderBtn = Instance.new("TextButton")
+    sliderBtn.Size = UDim2.new(0, 16, 0, 16)
+    sliderBtn.Position = UDim2.new((default - min)/(max - min), -8, 0.5, -8)
+    sliderBtn.BackgroundColor3 = Color3.fromRGB(0, 200, 255)
+    sliderBtn.Text = ""
+    sliderBtn.BorderSizePixel = 0
+    sliderBtn.Parent = sliderBg
+    
+    local btnCorner = Instance.new("UICorner")
+    btnCorner.CornerRadius = UDim.new(1, 0)
+    btnCorner.Parent = sliderBtn
+    
+    local dragging = false
+    local function update(input)
+        local relX = math.clamp((input.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X, 0, 1)
+        sliderBtn.Position = UDim2.new(relX, -8, 0.5, -8)
+        local value = math.floor(min + (max - min) * relX)
+        value = math.clamp(value, min, max)
+        label.Text = text .. ": " .. value
+        callback(value)
+    end
+    
+    sliderBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+        end
+    end)
+    sliderBtn.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            update(input)
+        end
+    end)
+end
+
+-- GUI Controls
+CreateToggle("👁️ ESP Master", 50, function(v) Settings.Enabled = v end)
+CreateToggle("📛 Name", 90, function(v) Settings.ShowName = v end)
+CreateToggle("📦 Box", 130, function(v) Settings.ShowBox = v end)
+CreateToggle("✨ Glow", 170, function(v) Settings.ShowGlow = v end)
+CreateToggle("❤️ Health", 210, function(v) Settings.ShowHealth = v end)
+CreateToggle("📏 Distance", 250, function(v) Settings.ShowDistance = v end)
+
+CreateSlider("↕️ Box Height", 290, -50, 50, 0, function(v) Settings.BoxHeightOffset = v end)
+CreateSlider("🔭 Max Dist", 340, 100, 3000, 3000, function(v) Settings.MaxDistance = v end)
+
+-- ==================== ADMIN DETECTION (แก้ไข) ====================
+local NotifiedAdmins = {}
+
+local function IsAdmin(player)
+    -- ตรวจสอบชื่อแบบแม่นยำ (ต้องมี [] หรือ _ นำหน้า)
+    local name = player.Name:lower()
+    local displayName = player.DisplayName:lower()
+    
+    for _, keyword in ipairs(Settings.AdminNames) do
+        -- ตรวจแบบ exact match หรือขึ้นต้น
+        if name:find(keyword, 1, true) or displayName:find(keyword, 1, true) then
+            return true, keyword
+        end
+    end
+    
+    -- ตรวจสอบ Rank ในกลุ่ม (ถ้าเป็นกลุ่มเกม)
+    local success, rank = pcall(function()
+        if game.CreatorType == Enum.CreatorType.Group then
+            return player:GetRankInGroup(game.CreatorId)
+        end
+        return 0
+    end)
+    
+    if success and rank and rank >= 250 then -- Rank สูง = Admin
+        return true, "Rank " .. rank
+    end
+    
+    return false, nil
+end
+
+local function NotifyAdmin(player, reason)
+    if NotifiedAdmins[player.UserId] then return end
+    NotifiedAdmins[player.UserId] = true
+    
+    NotifTitle.Text = "⚠️ ตรวจพบ DEV/GM/Admin!"
+    NotifText.Text = "ชื่อ: " .. player.Name .. "\nเหตุผล: " .. (reason or "ไม่ทราบ")
+    NotifFrame.Visible = true
+    
+    NotifFrame.Position = UDim2.new(1, 300, 1, -90)
+    TweenService:Create(NotifFrame, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
+        Position = UDim2.new(1, -290, 1, -90)
+    }):Play()
+    
+    task.delay(10, function()
+        if NotifFrame.Visible then
+            TweenService:Create(NotifFrame, TweenInfo.new(0.3), {
+                Position = UDim2.new(1, 300, 1, -90)
+            }):Play()
+            task.wait(0.3)
+            NotifFrame.Visible = false
+        end
+    end)
+end
+
+-- ==================== ESP CORE (แก้ไขหลัก) ====================
+local ESPObjects = {}
+
+local function CreateESP(player)
+    if player == LocalPlayer then return end
+    
+    local esp = {
+        Name = Drawing.new("Text"),
+        Box = Drawing.new("Square"),
+        BoxOutline = Drawing.new("Square"),
+        HealthBar = Drawing.new("Square"),
+        HealthBarBg = Drawing.new("Square"),
+        HealthText = Drawing.new("Text"),
+        Distance = Drawing.new("Text"),
+        Glow = nil,
+        IsAdmin = false,
+        LastCharacter = nil,
+    }
+    
+    -- Check Admin
+    local isAdmin, reason = IsAdmin(player)
+    esp.IsAdmin = isAdmin
+    if isAdmin then
+        NotifyAdmin(player, reason)
+    end
+    
+    -- Setup Drawing
+    esp.Name.Size = Settings.TextSize
+    esp.Name.Color = isAdmin and Settings.AdminColor or Color3.fromRGB(255, 255, 255)
+    esp.Name.Outline = true
+    esp.Name.OutlineColor = Color3.fromRGB(0, 0, 0)
+    esp.Name.Center = true
+    esp.Name.ZIndex = 2
+    
+    esp.Box.Thickness = 2
+    esp.Box.Color = isAdmin and Settings.AdminColor or Settings.GlowColor
+    esp.Box.Filled = false
+    esp.Box.ZIndex = 1
+    
+    esp.BoxOutline.Thickness = 4
+    esp.BoxOutline.Color = Color3.fromRGB(0, 0, 0)
+    esp.BoxOutline.Filled = false
+    esp.BoxOutline.ZIndex = 0
+    
+    esp.HealthBar.Thickness = 1
+    esp.HealthBar.Filled = true
+    esp.HealthBar.ZIndex = 2
+    
+    esp.HealthBarBg.Thickness = 1
+    esp.HealthBarBg.Color = Color3.fromRGB(30, 30, 30)
+    esp.HealthBarBg.Filled = true
+    esp.HealthBarBg.ZIndex = 1
+    
+    esp.HealthText.Size = 11
+    esp.HealthText.Color = Color3.fromRGB(255, 255, 255)
+    esp.HealthText.Outline = true
+    esp.HealthText.Center = true
+    esp.HealthText.ZIndex = 3
+    
+    esp.Distance.Size = Settings.TextSize - 2
+    esp.Distance.Color = Color3.fromRGB(200, 200, 200)
+    esp.Distance.Outline = true
+    esp.Distance.OutlineColor = Color3.fromRGB(0, 0, 0)
+    esp.Distance.Center = true
+    esp.Distance.ZIndex = 2
+    
+    ESPObjects[player] = esp
+end
+
+local function RemoveESP(player)
+    local esp = ESPObjects[player]
+    if esp then
+        for key, obj in pairs(esp) do
+            if key ~= "Glow" and key ~= "LastCharacter" then
+                pcall(function() obj:Remove() end)
+            end
+        end
+        if esp.Glow then
+            pcall(function() esp.Glow:Destroy() end)
+        end
+        ESPObjects[player] = nil
+    end
+    NotifiedAdmins[player.UserId] = nil
+end
+
+-- ==================== RENDER LOOP (แก้ไข: ติดตามตัวละครแม่นยำ) ====================
+RunService.RenderStepped:Connect(function()
+    -- อัปเดต Camera ทุกเฟรม (กันจอหมุน)
+    Camera = workspace.CurrentCamera
+    
+    for player, esp in pairs(ESPObjects) do
+        -- แก้ไข: เช็ค Character ใหม่ทุกเฟรม (กัน ESP หาย)
+        local character = player.Character
+        if not character then
+            -- ถ้าไม่มี Character ให้ซ่อนทั้งหมด
+            for key, obj in pairs(esp) do
+                if key ~= "Glow" and key ~= "LastCharacter" and typeof(obj) == "table" and obj.Visible ~= nil then
+                    obj.Visible = false
+                end
+            end
+            if esp.Glow then
+                esp.Glow.Enabled = false
+            end
+            continue
+        end
+        
+        local humanoid = character:FindFirstChild("Humanoid")
+        local root = character:FindFirstChild("HumanoidRootPart")
+        
+        -- แก้ไข: ถ้าไม่มี Humanoid หรือ RootPart ให้ข้าม
+        if not humanoid or not root or humanoid.Health <= 0 then
+            for key, obj in pairs(esp) do
+                if key ~= "Glow" and key ~= "LastCharacter" and typeof(obj) == "table" and obj.Visible ~= nil then
+                    obj.Visible = false
+                end
+            end
+            if esp.Glow then
+                esp.Glow.Enabled = false
+            end
+            continue
+        end
+        
+        if Settings.Enabled then
+            -- คำนวณตำแหน่งจาก HumanoidRootPart โดยตรง (ตามทันแน่นอน)
+            local rootPos = root.Position
+            local pos, onScreen = Camera:WorldToViewportPoint(rootPos)
+            
+            -- คำนวณระยะห่าง
+            local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            local distance = localRoot and (rootPos - localRoot.Position).Magnitude or 0
+            
+            if onScreen and distance <= Settings.MaxDistance and distance > 0 then
+                -- คำนวณขนาดกรอบจากตำแหน่งจริง (แม่นยำกว่าเดิม)
+                local headPos = character:FindFirstChild("Head") and character.Head.Position or (rootPos + Vector3.new(0, 1.5, 0))
+                local legPos = rootPos - Vector3.new(0, 3, 0)
+                
+                local topScreen = Camera:WorldToViewportPoint(headPos + Vector3.new(0, 0.5 + Settings.BoxHeightOffset/10, 0))
+                local bottomScreen = Camera:WorldToViewportPoint(legPos)
+                
+                local height = math.abs(topScreen.Y - bottomScreen.Y)
+                local width = height / 1.8
+                
+                -- กันกรอบเล็ก/ใหญ่เกินไป
+                if height < 10 then height = 10 end
+                if height > 500 then height = 500 end
+                width = height / 1.8
+                
+                local x, y = pos.X, pos.Y
+                
+                -- Box
+                if Settings.ShowBox then
+                    esp.BoxOutline.Size = Vector2.new(width + 4, height + 4)
+                    esp.BoxOutline.Position = Vector2.new(x - width/2 - 2, y - height/2 - 2)
+                    esp.BoxOutline.Visible = true
+                    
+                    esp.Box.Size = Vector2.new(width, height)
+                    esp.Box.Position = Vector2.new(x - width/2, y - height/2)
+                    esp.Box.Visible = true
+                else
+                    esp.Box.Visible = false
+                    esp.BoxOutline.Visible = false
+                end
+                
+                -- Glow Highlight (สร้างใหม่ถ้าหาย)
+                if Settings.ShowGlow then
+                    if not esp.Glow or not esp.Glow.Parent or esp.Glow.Adornee ~= character then
+                        if esp.Glow then
+                            pcall(function() esp.Glow:Destroy() end)
+                        end
+                        esp.Glow = Instance.new("Highlight")
+                        esp.Glow.FillColor = esp.IsAdmin and Settings.AdminColor or Settings.GlowColor
+                        esp.Glow.OutlineColor = esp.IsAdmin and Settings.AdminColor or Settings.GlowColor
+                        esp.Glow.FillTransparency = 0.5
+                        esp.Glow.OutlineTransparency = 0
+                        esp.Glow.Adornee = character
+                        esp.Glow.Parent = ScreenGui -- ใส่ใน ScreenGui ที่ protect แล้ว
+                    end
+                    esp.Glow.Enabled = true
+                else
+                    if esp.Glow then
+                        esp.Glow.Enabled = false
+                    end
+                end
+                
+                -- Health Bar (ซ้ายลำตัว)
+                if Settings.ShowHealth then
+                    local healthPercent = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+                    local barHeight = height
+                    local barWidth = 4
+                    local barX = x - width/2 - 10
+                    local barY = y - height/2
+                    
+                    esp.HealthBarBg.Size = Vector2.new(barWidth, barHeight)
+                    esp.HealthBarBg.Position = Vector2.new(barX, barY)
+                    esp.HealthBarBg.Visible = true
+                    
+                    local fillHeight = barHeight * healthPercent
+                    esp.HealthBar.Size = Vector2.new(barWidth, math.max(fillHeight, 0))
+                    esp.HealthBar.Position = Vector2.new(barX, barY + (barHeight - fillHeight))
+                    esp.HealthBar.Color = Settings.HealthColor
+                    esp.HealthBar.Visible = true
+                    
+                    esp.HealthText.Text = tostring(math.floor(humanoid.Health))
+                    esp.HealthText.Position = Vector2.new(barX + barWidth/2, barY - 15)
+                    esp.HealthText.Visible = true
+                else
+                    esp.HealthBar.Visible = false
+                    esp.HealthBarBg.Visible = false
+                    esp.HealthText.Visible = false
+                end
+                
+                -- Name (เหนือหัว)
+                if Settings.ShowName then
+                    esp.Name.Text = player.Name
+                    esp.Name.Position = Vector2.new(x, y - height/2 - 20)
+                    esp.Name.Visible = true
+                else
+                    esp.Name.Visible = false
+                end
+                
+                -- Distance (ใต้เท้า)
+                if Settings.ShowDistance then
+                    esp.Distance.Text = math.floor(distance) .. "m"
+                    esp.Distance.Position = Vector2.new(x, y + height/2 + 5)
+                    esp.Distance.Visible = true
+                else
+                    esp.Distance.Visible = false
+                end
+            else
+                -- อยู่นอกจอหรือไกลเกิน
+                for key, obj in pairs(esp) do
+                    if key ~= "Glow" and key ~= "LastCharacter" and typeof(obj) == "table" and obj.Visible ~= nil then
+                        obj.Visible = false
+                    end
+                end
+                if esp.Glow then
+                    esp.Glow.Enabled = false
+                end
+            end
+        else
+            -- ESP ปิดอยู่
+            for key, obj in pairs(esp) do
+                if key ~= "Glow" and key ~= "LastCharacter" and typeof(obj) == "table" and obj.Visible ~= nil then
+                    obj.Visible = false
+                end
+            end
+            if esp.Glow then
+                esp.Glow.Enabled = false
+            end
+        end
+    end
+end)
+
+-- ==================== PLAYER MANAGEMENT ====================
+for _, player in ipairs(Players:GetPlayers()) do
+    task.spawn(function()
+        CreateESP(player)
+    end)
+end
+
+Players.PlayerAdded:Connect(function(player)
+    task.wait(1) -- รอ Character โหลด
+    CreateESP(player)
+end)
+
+Players.PlayerRemoving:Connect(RemoveESP)
+
+-- Character Respawn (สำคัญ: รีเซ็ต ESP เมื่อตาย/เกิดใหม่)
+LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    -- รีเฟรช ESP ทั้งหมด
+    for player, _ in pairs(ESPObjects) do
+        RemoveESP(player)
+    end
+    task.wait(0.1)
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            CreateESP(player)
+        end
+    end
+end)
+
+print("✅ ESP PRO v5.0 Loaded! | Fixed Tracking | Fixed Admin Detection")
