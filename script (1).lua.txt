@@ -1,0 +1,537 @@
+--[[
+============================================================
+  2K | WarZ สยาม  ::  ESP (กรอบ/หลอดเลือด/ระยะ 3000m)
+                    + กระสุนตรง/ตัดแรงดีด
+                    + ปุ่ม RUN (GUI + ปุ่มลอยบนจอ + คีย์ลัด)
+                    + Anti-Detect (บล็อก AcReport)
+  แชร์ให้เพื่อนได้เลย — executor: Delta / Xeno / Wave / Swift
+  วิธีใช้: copy ทั้งไฟล์ -> วางใน executor -> Execute
+============================================================
+]]
+if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+local ParentGui = (gethui and gethui()) or game:GetService("CoreGui")
+
+local Hub = {Running = true, Flags = {}, Conns = {}, Pool = {}, Targets = {}, Saved = {}}
+getgenv().TwoK = Hub
+
+Hub.Flags = {
+	ESPZombie = true, ESPPlayer = true,
+	Box = true, Health = true, Dist = true, Names = true,
+	MaxM = 1500,
+	GunMods = true, Aimbot = false, FOV = 240, Smooth = 0.35,
+	AntiCheat = true, Run = false, RunSpeed = 40, AntiAfk = true,
+}
+
+-- ===== สเกลเกม: studs ต่อ 1 เมตร =====
+local SPM = 3.571428571428571
+pcall(function()
+	local GP = require(RS:WaitForChild("Config"):WaitForChild("GameplayParams"))
+	if type(GP.STUDS_PER_METRE) == "number" and GP.STUDS_PER_METRE > 0 then
+		SPM = GP.STUDS_PER_METRE
+	end
+end)
+
+local function getCam() return workspace.CurrentCamera end
+
+-- ============================================================
+-- 1) ANTI-DETECT : บล็อก AcReport + ตั้ง IsDev
+-- ============================================================
+Hub.ACHooked = false
+local AcRemote = nil
+pcall(function()
+	local r = RS:FindFirstChild("Remotes")
+	AcRemote = r and r:FindFirstChild("AcReport")
+end)
+
+function Hub.InstallAntiCheat()
+	pcall(function() LP:SetAttribute("IsDev", true) end)
+	if Hub.ACHooked then return end
+	Hub.ACHooked = pcall(function()
+		local old
+		old = hookmetamethod(game, "__namecall", function(self, ...)
+			local m = getnamecallmethod()
+			if not checkcaller() and Hub.Flags.AntiCheat then
+				if m == "FireServer" or m == "InvokeServer" then
+					if not AcRemote then
+						local r = RS:FindFirstChild("Remotes")
+						AcRemote = r and r:FindFirstChild("AcReport")
+					end
+					if AcRemote and self == AcRemote then return nil end
+				end
+			end
+			return old(self, ...)
+		end)
+	end)
+end
+Hub.InstallAntiCheat()
+
+-- ============================================================
+-- 2) กระสุนตรง / ตัดแรงดีด (แก้ config ปืนทุกกระบอก)
+-- ============================================================
+function Hub.SetGunMods(on)
+	return (pcall(function()
+		local cfg = RS:WaitForChild("Config")
+		local GP = require(cfg:WaitForChild("GameplayParams"))
+		local Weapons = require(cfg:WaitForChild("Items"):WaitForChild("Weapons"))
+		if setreadonly then
+			pcall(setreadonly, GP, false)
+			pcall(setreadonly, Weapons, false)
+		end
+		local keys = {
+			"GlobalSpreadMod", "MaxVerticalRecoil",
+			"SpreadRecoilMod_Aim", "SpreadRecoilMod_Crouch",
+			"SpreadRecoilMod_Moving", "SpreadRecoilMod_Running",
+			"SpreadModShotgun_Aim", "SpreadModShotgun_Crouch",
+		}
+		if on then
+			if not Hub.Saved.GP then
+				Hub.Saved.GP = {}
+				for _, k in ipairs(keys) do Hub.Saved.GP[k] = GP[k] end
+				Hub.Saved.W = {}
+				for id, w in pairs(Weapons) do
+					if type(w) == "table" then
+						if setreadonly then pcall(setreadonly, w, false) end
+						Hub.Saved.W[id] = {spread = w.spread, recoil = w.recoil}
+					end
+				end
+			end
+			for _, k in ipairs(keys) do GP[k] = 0 end
+			for _, w in pairs(Weapons) do
+				if type(w) == "table" then
+					if w.spread then w.spread = 0 end
+					if w.recoil then w.recoil = 0 end
+				end
+			end
+		else
+			if Hub.Saved.GP then
+				for k, v in pairs(Hub.Saved.GP) do GP[k] = v end
+			end
+			if Hub.Saved.W then
+				for id, v in pairs(Hub.Saved.W) do
+					local w = Weapons[id]
+					if type(w) == "table" then
+						w.spread = v.spread
+						w.recoil = v.recoil
+					end
+				end
+			end
+		end
+	end))
+end
+if Hub.Flags.GunMods then Hub.SetGunMods(true) end
+
+-- ============================================================
+-- 3) ESP : กรอบ / หลอดเลือด / ระยะ / ชื่อ (สูงสุด 3000 m)
+-- ============================================================
+local espGui = Instance.new("ScreenGui")
+espGui.Name = "2K_ESP"
+espGui.ResetOnSpawn = false
+espGui.IgnoreGuiInset = true
+espGui.DisplayOrder = 999
+espGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+espGui.Parent = ParentGui
+Hub.ESPGui = espGui
+
+local C_ZOMBIE = Color3.fromRGB(255, 80, 80)
+local C_BOSS   = Color3.fromRGB(190, 90, 255)
+local C_PLAYER = Color3.fromRGB(80, 220, 255)
+
+local function createEntry()
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Visible = false
+	holder.ZIndex = 2
+	holder.Parent = espGui
+
+	local box = Instance.new("Frame")
+	box.BackgroundTransparency = 1
+	box.Size = UDim2.fromScale(1, 1)
+	box.BorderSizePixel = 0
+	box.ZIndex = 2
+	box.Parent = holder
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1.2
+	stroke.Color = C_ZOMBIE
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = box
+
+	local hbBg = Instance.new("Frame")
+	hbBg.AnchorPoint = Vector2.new(1, 0)
+	hbBg.Position = UDim2.new(0, -5, 0, 0)
+	hbBg.Size = UDim2.new(0, 4, 1, 0)
+	hbBg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	hbBg.BackgroundTransparency = 0.35
+	hbBg.BorderSizePixel = 0
+	hbBg.ZIndex = 3
+	hbBg.Parent = holder
+
+	local hb = Instance.new("Frame")
+	hb.AnchorPoint = Vector2.new(0, 1)
+	hb.Position = UDim2.fromScale(0, 1)
+	hb.Size = UDim2.fromScale(1, 1)
+	hb.BackgroundColor3 = Color3.fromRGB(0, 255, 90)
+	hb.BorderSizePixel = 0
+	hb.ZIndex = 4
+	hb.Parent = hbBg
+
+	local dist = Instance.new("TextLabel")
+	dist.BackgroundTransparency = 1
+	dist.AnchorPoint = Vector2.new(0.5, 1)
+	dist.Position = UDim2.new(0.5, 0, 0, -1)
+	dist.Size = UDim2.new(0, 110, 0, 14)
+	dist.Font = Enum.Font.GothamMedium
+	dist.TextSize = 12
+	dist.TextColor3 = Color3.fromRGB(255, 255, 255)
+	dist.TextStrokeTransparency = 0.3
+	dist.Text = ""
+	dist.ZIndex = 5
+	dist.Parent = holder
+
+	local name = Instance.new("TextLabel")
+	name.BackgroundTransparency = 1
+	name.AnchorPoint = Vector2.new(0.5, 0)
+	name.Position = UDim2.new(0.5, 0, 1, 1)
+	name.Size = UDim2.new(0, 170, 0, 14)
+	name.Font = Enum.Font.GothamBold
+	name.TextSize = 12
+	name.TextColor3 = Color3.fromRGB(255, 255, 255)
+	name.TextStrokeTransparency = 0.3
+	name.Text = ""
+	name.ZIndex = 5
+	name.Parent = holder
+
+	return {holder = holder, box = box, stroke = stroke, hbBg = hbBg, hb = hb, dist = dist, name = name}
+end
+
+local function getEntry(i)
+	local e = Hub.Pool[i]
+	if not e then
+		e = createEntry()
+		Hub.Pool[i] = e
+	end
+	return e
+end
+
+local function collectTargets()
+	local out = {}
+	if Hub.Flags.ESPZombie then
+		local z = workspace:FindFirstChild("Zombies")
+		if z then
+			for _, m in ipairs(z:GetChildren()) do
+				if m:IsA("Model") then
+					local hum = m:FindFirstChildOfClass("Humanoid")
+					if hum and hum.Health > 0 then
+						local boss = hum.MaxHealth > 500 or m:GetAttribute("SuperRig") == true
+						out[#out + 1] = {
+							model = m, hum = hum, kind = "zombie", boss = boss,
+							head = m:FindFirstChild("Head") or m:FindFirstChild("HumanoidRootPart"),
+							label = (boss and "[BOSS] " or "") .. m.Name,
+						}
+					end
+				end
+			end
+		end
+	end
+	if Hub.Flags.ESPPlayer then
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LP then
+				local m = p.Character
+				if m then
+					local hum = m:FindFirstChildOfClass("Humanoid")
+					if hum and hum.Health > 0 then
+						out[#out + 1] = {
+							model = m, hum = hum, kind = "player", boss = false,
+							head = m:FindFirstChild("Head") or m:FindFirstChild("HumanoidRootPart"),
+							label = p.DisplayName,
+						}
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function projectBox(model, cam)
+	local ok, cf, size = pcall(function()
+		local c, s = model:GetBoundingBox()
+		return c, s
+	end)
+	if not ok or not cf or not size then return nil end
+	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+	local found = false
+	for xi = -1, 1, 2 do
+		for yi = -1, 1, 2 do
+			for zi = -1, 1, 2 do
+				local wp = (cf * CFrame.new(size.X * 0.5 * xi, size.Y * 0.5 * yi, size.Z * 0.5 * zi)).Position
+				local sp = cam:WorldToViewportPoint(wp)
+				if sp.Z > 0 then
+					found = true
+					if sp.X < minX then minX = sp.X end
+					if sp.X > maxX then maxX = sp.X end
+					if sp.Y < minY then minY = sp.Y end
+					if sp.Y > maxY then maxY = sp.Y end
+				end
+			end
+		end
+	end
+	if not found then return nil end
+	local w, h = maxX - minX, maxY - minY
+	if w < 1 or h < 1 or w > 3000 or h > 3000 then return nil end
+	return minX, minY, w, h
+end
+
+local espAcc = 0
+Hub.Conns[#Hub.Conns + 1] = RunService.RenderStepped:Connect(function(dt)
+	if not Hub.Running then return end
+	local cam = getCam()
+	if not cam then return end
+	espAcc = espAcc + dt
+	if espAcc >= 0.35 then
+		espAcc = 0
+		Hub.Targets = collectTargets()
+	end
+	local camPos = cam.CFrame.Position
+	local maxStuds = Hub.Flags.MaxM * SPM
+	local used = 0
+	for _, t in ipairs(Hub.Targets) do
+		local hum = t.hum
+		if t.model.Parent and hum and hum.Health > 0 and t.head then
+			local d = (camPos - t.head.Position).Magnitude
+			if d <= maxStuds then
+				local minX, minY, bw, bh = projectBox(t.model, cam)
+				if minX then
+					used = used + 1
+					local e = getEntry(used)
+					e.holder.Visible = true
+					e.holder.Position = UDim2.fromOffset(math.floor(minX), math.floor(minY))
+					e.holder.Size = UDim2.fromOffset(math.max(2, math.floor(bw)), math.max(2, math.floor(bh)))
+					e.box.Visible = Hub.Flags.Box
+					e.stroke.Color = t.boss and C_BOSS or (t.kind == "player" and C_PLAYER or C_ZOMBIE)
+					e.stroke.Thickness = t.boss and 2 or 1.2
+					local pct = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+					e.hbBg.Visible = Hub.Flags.Health
+					e.hb.Size = UDim2.fromScale(1, pct)
+					e.hb.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 0.85, 1)
+					e.dist.Visible = Hub.Flags.Dist
+					e.dist.Text = string.format("%d m", math.floor(d / SPM))
+					e.name.Visible = Hub.Flags.Names
+					e.name.Text = t.label
+				end
+			end
+		end
+	end
+	for i = used + 1, #Hub.Pool do
+		Hub.Pool[i].holder.Visible = false
+	end
+end)
+
+-- ============================================================
+-- 4) AIMBOT ล็อคหัว (ใช้กล้องของเกมยิงเอง)
+-- ============================================================
+pcall(function()
+	RunService:BindToRenderStep("2K_Aim", Enum.RenderPriority.Camera.Value + 10, function()
+		if not Hub.Running or not Hub.Flags.Aimbot then return end
+		local cam = getCam()
+		if not cam then return end
+		local vp = cam.ViewportSize
+		local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+		local best, bestScore = nil, math.huge
+		local camPos = cam.CFrame.Position
+		local maxStuds = Hub.Flags.MaxM * SPM
+		for _, t in ipairs(Hub.Targets) do
+			local part = t.head
+			if part and t.hum and t.hum.Health > 0 and (camPos - part.Position).Magnitude <= maxStuds then
+				local sp = cam:WorldToViewportPoint(part.Position)
+				if sp.Z > 0 then
+					local dd = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+					if dd <= Hub.Flags.FOV and dd < bestScore then
+						bestScore = dd
+						best = part
+					end
+				end
+			end
+		end
+		if best then
+			local goal = CFrame.lookAt(cam.CFrame.Position, best.Position)
+			cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(Hub.Flags.Smooth, 0.05, 1))
+		end
+	end)
+end)
+
+-- ============================================================
+-- 5) RUN : ปุ่ม GUI + ปุ่มลอยบนจอ + คีย์ลัด
+-- ============================================================
+local runBtn = Instance.new("TextButton")
+runBtn.Name = "2K_RunBtn"
+runBtn.Size = UDim2.fromOffset(92, 46)
+runBtn.Position = UDim2.new(1, -108, 0.55, 0)
+runBtn.BackgroundColor3 = Color3.fromRGB(32, 36, 46)
+runBtn.BackgroundTransparency = 0.1
+runBtn.Text = "RUN ⏵"
+runBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+runBtn.Font = Enum.Font.GothamBold
+runBtn.TextSize = 15
+runBtn.AutoButtonColor = true
+runBtn.ZIndex = 30
+runBtn.Parent = espGui
+local rc = Instance.new("UICorner") rc.CornerRadius = UDim.new(0, 10) rc.Parent = runBtn
+local rs = Instance.new("UIStroke") rs.Color = Color3.fromRGB(90, 240, 140) rs.Thickness = 1.5 rs.Parent = runBtn
+Hub.RunBtn = runBtn
+
+function Hub.SetRun(on)
+	Hub.Flags.Run = on
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = on and Hub.Flags.RunSpeed or 16
+	end
+	local btn = Hub.RunBtn
+	if btn then
+		btn.Text = on and "RUN ⏹" or "RUN ⏵"
+		btn.BackgroundColor3 = on and Color3.fromRGB(40, 120, 70) or Color3.fromRGB(32, 36, 46)
+	end
+end
+
+-- ปุ่มลอย: ลากได้ + กดสลับ
+do
+	local dragStart, startPos, moved = nil, nil, 0
+	runBtn.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragStart = input.Position
+			startPos = runBtn.Position
+			moved = 0
+		end
+	end)
+	runBtn.InputChanged:Connect(function(input)
+		if dragStart and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - dragStart
+			moved = math.max(moved, math.abs(d.X) + math.abs(d.Y))
+			runBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	runBtn.InputEnded:Connect(function(input)
+		if dragStart and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+			if moved < 8 then Hub.SetRun(not Hub.Flags.Run) end
+			dragStart = nil
+		end
+	end)
+end
+
+Hub.Conns[#Hub.Conns + 1] = LP.CharacterAdded:Connect(function(char)
+	char:WaitForChild("Humanoid", 10)
+	task.wait(0.6)
+	if Hub.Running then Hub.SetRun(Hub.Flags.Run) end
+end)
+
+-- Anti-AFK
+Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
+	if not Hub.Flags.AntiAfk then return end
+	local vu = game:GetService("VirtualUser")
+	vu:CaptureController()
+	vu:ClickButton2(Vector2.new())
+end)
+
+-- ============================================================
+-- 6) GUI เมนู (Prism)
+-- ============================================================
+local okUI, UI = pcall(function()
+	return loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+end)
+Hub.UI = UI
+
+if okUI and UI then
+	UI:SetTitle("2K | WarZ สยาม")
+
+	-- ESP
+	local TE = UI:Tab("ESP")
+	local S1 = TE:Section("เป้าหมาย")
+	S1:Toggle({Name = "ซอมบี้ / บอส", Default = true, Callback = function(v) Hub.Flags.ESPZombie = v end})
+	S1:Toggle({Name = "ผู้เล่นอื่น", Default = true, Callback = function(v) Hub.Flags.ESPPlayer = v end})
+	local S2 = TE:Section("การแสดงผล")
+	S2:Toggle({Name = "กรอบ (Box)", Default = true, Callback = function(v) Hub.Flags.Box = v end})
+	S2:Toggle({Name = "หลอดเลือด", Default = true, Callback = function(v) Hub.Flags.Health = v end})
+	S2:Toggle({Name = "ระยะห่าง (เมตร)", Default = true, Callback = function(v) Hub.Flags.Dist = v end})
+	S2:Toggle({Name = "ชื่อ", Default = true, Callback = function(v) Hub.Flags.Names = v end})
+	S2:Slider({Name = "ระยะมองสูงสุด", Min = 100, Max = 3000, Step = 50, Default = 1500, Suffix = " m",
+		Callback = function(v) Hub.Flags.MaxM = v end})
+
+	-- ปืน
+	local TG = UI:Tab("ปืน")
+	local S3 = TG:Section("กระสุนตรง / ตัดแรงดีด")
+	S3:Toggle({Name = "ไม่มีแรงดีด + กระสุนตรง", Default = true, Callback = function(v)
+		Hub.Flags.GunMods = v
+		Hub.SetGunMods(v)
+	end})
+	S3:Button({Name = "Apply อีกครั้ง", Desc = "เปลี่ยนปืน / เกิดใหม่แล้วกด", Callback = function()
+		local ok = Hub.SetGunMods(true)
+		UI:Notify({Title = "ปืน", Text = ok and "กระสุนตรง + ไม่มีแรงดีด ✔" or "ไม่สำเร็จ", Duration = 2})
+	end})
+	local S4 = TG:Section("Aimbot (ล็อคหัว)")
+	S4:Toggle({Name = "เปิด Aimbot", Default = false, Callback = function(v) Hub.Flags.Aimbot = v end})
+	S4:Slider({Name = "FOV (พิกเซล)", Min = 40, Max = 800, Step = 10, Default = 240,
+		Callback = function(v) Hub.Flags.FOV = v end})
+	S4:Slider({Name = "ความไวล็อค", Min = 0.05, Max = 1, Step = 0.05, Default = 0.35,
+		Callback = function(v) Hub.Flags.Smooth = v end})
+
+	-- ตัวละคร
+	local TC = UI:Tab("ตัวละคร")
+	local S5 = TC:Section("วิ่งเร็ว (RUN)")
+	S5:Slider({Name = "ความเร็ว RUN", Min = 17, Max = 120, Step = 1, Default = 40, Callback = function(v)
+		Hub.Flags.RunSpeed = v
+		if Hub.Flags.Run then Hub.SetRun(true) end
+	end})
+	S5:Button({Name = "RUN  ⏵ / ⏹", Desc = "สลับเปิด-ปิดวิ่งเร็ว", Callback = function()
+		Hub.SetRun(not Hub.Flags.Run)
+		UI:Notify({Title = "RUN", Text = Hub.Flags.Run and ("เปิด • " .. tostring(Hub.Flags.RunSpeed)) or "ปิด", Duration = 1.5})
+	end})
+	S5:Keybind({Name = "ปุ่มลัด RUN", Default = Enum.KeyCode.G, Callback = function()
+		Hub.SetRun(not Hub.Flags.Run)
+	end})
+	local S6 = TC:Section("อื่น ๆ")
+	S6:Toggle({Name = "Anti-AFK", Default = true, Callback = function(v) Hub.Flags.AntiAfk = v end})
+	S6:Button({Name = "รีเซ็ตความเร็ว", Callback = function() Hub.SetRun(false) end})
+
+	-- กันตรวจ
+	local TA = UI:Tab("กันตรวจ")
+	local S7 = TA:Section("Anti-Detect")
+	S7:Toggle({Name = "บล็อก AcReport (กันแบน)", Default = true, Callback = function(v)
+		Hub.Flags.AntiCheat = v
+		if v then Hub.InstallAntiCheat() end
+	end})
+	S7:Button({Name = "ติดตั้งระบบกันตรวจใหม่", Callback = function()
+		Hub.ACHooked = false
+		Hub.InstallAntiCheat()
+		UI:Notify({Title = "กันตรวจ", Text = Hub.ACHooked and "ทำงานอยู่ ✔" or "executor ไม่รองรับ hook", Duration = 3})
+	end})
+	S7:Label("บล็อกรายงาน WalkSpeed / รายงานพฤติกรรมที่ client ส่งขึ้นเซิร์ฟเวอร์")
+
+	UI:AddSettingsTab()
+	UI:Toggle(true)
+else
+	print("[2K] โหลด Prism ไม่สำเร็จ — ESP/RUN ยังทำงาน (ใช้ปุ่มลอยบนจอ)")
+end
+
+-- ============================================================
+-- 7) STOP / CLEANUP
+-- ============================================================
+function Hub.Stop()
+	Hub.Running = false
+	for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+	Hub.Conns = {}
+	pcall(function() RunService:UnbindFromRenderStep("2K_Aim") end)
+	pcall(function() Hub.SetGunMods(false) end)
+	pcall(function() espGui:Destroy() end)
+	if Hub.UI then pcall(function() Hub.UI:Destroy() end) end
+	if getgenv().TwoK == Hub then getgenv().TwoK = nil end
+end
+
+print(string.format("[2K] WarZ พร้อมใช้งาน | SPM=%.2f | เป้าหมาย %d", SPM, #Hub.Targets))
