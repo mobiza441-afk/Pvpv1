@@ -1,0 +1,463 @@
+-- ============================================================
+--  WarZ สยาม | 2K HUB v1.2
+--  ESP กล่อง/เลือด/ระยะ/ชื่อ + No Spread/Recoil + Admin Detect
+--  + ปิดสคริปต์ทั้งหมด (Panic)  + โหมดลดอาการหน่วง
+-- ============================================================
+if getgenv().WZHub then pcall(function() getgenv().WZHub.Stop() end) end
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+
+local Hub = {Running = true, Flags = {}, Conns = {}, ESP = {}, Hooked = {}, Admins = {}, Restore = {}}
+getgenv().WZHub = Hub
+
+local F = Hub.Flags
+F.Range = 1000
+F.FPS = 30
+F.LowPower = false
+F.ESP = true
+F.Players = true
+F.Zombies = true
+F.Box = true
+F.Health = true
+F.Name = true
+F.Distance = true
+F.AdminAlert = true
+F.AntiReport = true
+F.AntiKick = true
+F.AntiAFK = true
+F.NoSpread = false
+F.NoRecoil = false
+
+-- ================= UI =================
+local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+Hub.UI = UI
+
+-- ================= FULL STOP (PANIC) =================
+function Hub.Stop()
+    if not Hub.Running then return end
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    Hub.Conns = {}
+    for _, fn in ipairs(Hub.Restore) do pcall(fn) end
+    Hub.Restore = {}
+    if Hub.OrigNamecall then
+        pcall(function() hookmetamethod(game, "__namecall", Hub.OrigNamecall) end)
+        Hub.OrigNamecall = nil
+    end
+    for _, d in pairs(Hub.ESP) do
+        for _, v in pairs(d) do pcall(function() v:Remove() end) end
+    end
+    Hub.ESP = {}
+    Hub.Hooked = {}
+    pcall(function() UI:Destroy() end)
+    getgenv().WZHub = nil
+    print("[2K] ปิดสคริปต์ทั้งหมดแล้ว (hooks/ESP/GUI คืนค่าครบ)")
+end
+
+-- ================= ANTI-INSPECT =================
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local method = getnamecallmethod()
+    if not checkcaller() then
+        local ok, isInst = pcall(function() return typeof(self) == "Instance" end)
+        if ok and isInst then
+            if method == "FireServer" and self.Name == "AcReport" and F.AntiReport then
+                return nil
+            end
+            if method == "Kick" and self == LP and F.AntiKick then
+                return nil
+            end
+        end
+    end
+    return oldNamecall(self, ...)
+end)
+Hub.OrigNamecall = oldNamecall
+
+local function protectUI()
+    local root = (gethui and gethui()) or game:GetService("CoreGui")
+    local best, bestN = nil, 0
+    for _, c in ipairs(root:GetChildren()) do
+        if c:IsA("ScreenGui") then
+            local n = #c:GetDescendants()
+            if n > bestN then bestN, best = n, c end
+        end
+    end
+    if best then
+        Hub.Gui = best
+        best.Name = "WZ" .. tostring(math.random(100000, 999999))
+        best.ResetOnSpawn = false
+        best.DisplayOrder = 999
+        if syn and syn.protect_gui then pcall(syn.protect_gui, best) end
+        if protectgui then pcall(protectgui, best) end
+        return true
+    end
+    return false
+end
+
+-- ================= ADMIN DETECT =================
+local adminLabel
+local function scanAdmins()
+    local found = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and (p:GetAttribute("IsAdmin") == true or p:GetAttribute("IsDev") == true) then
+            table.insert(found, p.Name)
+            if not Hub.Admins[p.Name] then
+                Hub.Admins[p.Name] = true
+                if F.AdminAlert then
+                    pcall(function()
+                        UI:Notify({Title = "ตรวจพบแอดมิน!", Text = p.Name .. " อยู่ในเซิร์ฟเวอร์", Duration = 6})
+                    end)
+                end
+            end
+        end
+    end
+    for name in pairs(Hub.Admins) do
+        local still = false
+        for _, n in ipairs(found) do if n == name then still = true end end
+        if not still then Hub.Admins[name] = nil end
+    end
+    if adminLabel then
+        local txt = #found > 0 and table.concat(found, ", ") or "ไม่มี"
+        pcall(function() adminLabel:Set("แอดมินในเซิร์ฟ: " .. txt) end)
+    end
+end
+
+-- ================= ESP =================
+local COL_PLAYER = Color3.fromRGB(0, 200, 255)
+local COL_ZOMBIE = Color3.fromRGB(255, 170, 0)
+local COL_BOSS   = Color3.fromRGB(255, 70, 70)
+local COL_ADMIN  = Color3.fromRGB(255, 0, 60)
+local hasDrawing = (Drawing ~= nil)
+local FOOT_OFF = Vector3.new(0, 2.6, 0)
+
+local function getDraw(model)
+    local d = Hub.ESP[model]
+    if d then return d end
+    d = {}
+    d.box = Drawing.new("Square"); d.box.Thickness = 1; d.box.Filled = false
+    d.hpBg = Drawing.new("Square"); d.hpBg.Filled = true; d.hpBg.Color = Color3.fromRGB(0, 0, 0)
+    d.hp = Drawing.new("Square"); d.hp.Filled = true
+    d.name = Drawing.new("Text"); d.name.Center = true; d.name.Outline = true; d.name.Size = 14; d.name.Font = 2
+    d.dist = Drawing.new("Text"); d.dist.Center = true; d.dist.Outline = true; d.dist.Size = 13; d.dist.Font = 2
+    d.tag = Drawing.new("Text"); d.tag.Center = true; d.tag.Outline = true; d.tag.Size = 14; d.tag.Font = 2
+    Hub.ESP[model] = d
+    return d
+end
+
+local function killDraw(model)
+    local d = Hub.ESP[model]
+    if d then
+        for _, v in pairs(d) do pcall(function() v:Remove() end) end
+        Hub.ESP[model] = nil
+    end
+end
+
+local seen = {}
+local cam, myPos, look, range2, maxT, drawn
+
+local function drawTarget(model, hum, label, kind, isAdmin)
+    if drawn >= maxT then return end
+    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+    if not root then return end
+    local head = model:FindFirstChild("Head")
+    if not head then return end
+    local rp = root.Position
+    local off = rp - myPos
+    if off:Dot(look) <= 0 then return end          -- อยู่หลังกล้อง ข้ามเลย (ถูกมาก)
+    local d2 = off:Dot(off)
+    if d2 > range2 then return end
+    local sp, onScreen = cam:WorldToViewportPoint(rp)
+    if not onScreen then return end
+    local hpPos = cam:WorldToViewportPoint(head.Position)
+    local fpPos = cam:WorldToViewportPoint(rp - FOOT_OFF)
+    local h = math.abs(fpPos.Y - hpPos.Y)
+    if h < 8 then h = 8 end
+    local w = h * 0.55
+    if w < 6 then w = 6 end
+    local cx = sp.X
+    local topY = hpPos.Y
+    local d = getDraw(model)
+    seen[model] = true
+    drawn = drawn + 1
+
+    local col = COL_ZOMBIE
+    if kind == "player" then col = COL_PLAYER elseif kind == "boss" then col = COL_BOSS end
+    if isAdmin then col = COL_ADMIN end
+
+    d.box.Visible = F.Box
+    if F.Box then
+        d.box.Color = col
+        d.box.Position = Vector2.new(cx - w / 2, topY)
+        d.box.Size = Vector2.new(w, h)
+    end
+
+    if F.Health then
+        local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+        local barH = h * frac
+        d.hpBg.Visible = true
+        d.hpBg.Position = Vector2.new(cx - w / 2 - 6, topY)
+        d.hpBg.Size = Vector2.new(3, h)
+        d.hp.Visible = true
+        d.hp.Color = Color3.fromRGB(math.floor(255 * (1 - frac)), math.floor(255 * frac), 40)
+        d.hp.Position = Vector2.new(cx - w / 2 - 6, topY + (h - barH))
+        d.hp.Size = Vector2.new(3, barH)
+    else
+        d.hpBg.Visible = false
+        d.hp.Visible = false
+    end
+
+    d.name.Visible = F.Name
+    if F.Name then
+        d.name.Text = label
+        d.name.Color = col
+        d.name.Position = Vector2.new(cx, topY - 18)
+    end
+
+    d.dist.Visible = F.Distance
+    if F.Distance then
+        d.dist.Text = string.format("%d m", math.floor(math.sqrt(d2)))
+        d.dist.Color = Color3.fromRGB(225, 225, 225)
+        d.dist.Position = Vector2.new(cx, topY + h + 2)
+    end
+
+    d.tag.Visible = isAdmin
+    if isAdmin then
+        d.tag.Text = "ADMIN"
+        d.tag.Color = COL_ADMIN
+        d.tag.Position = Vector2.new(cx, topY - 34)
+    end
+end
+
+-- cache ซอมบี้ (รีเฟรชทุก 0.5 วิ ไม่ต้องวนทุกเฟรม)
+local zCache = {}
+local function refreshZombies()
+    local list = {}
+    local zf = workspace:FindFirstChild("Zombies")
+    if zf then
+        for _, m in ipairs(zf:GetChildren()) do
+            local hum = m:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                list[#list + 1] = {m, hum}
+            end
+        end
+    end
+    zCache = list
+end
+
+local function updateESP()
+    cam = workspace.CurrentCamera
+    if not cam then return end
+    local camCF = cam.CFrame
+    myPos = camCF.Position
+    look = camCF.LookVector
+    range2 = F.Range * F.Range
+    maxT = F.LowPower and 40 or 80
+    drawn = 0
+    table.clear(seen)
+
+    if F.Players then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then
+                local ch = p.Character
+                local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+                if ch and hum and hum.Health > 0 then
+                    local isAdmin = (p:GetAttribute("IsAdmin") == true) or (p:GetAttribute("IsDev") == true)
+                    drawTarget(ch, hum, p.DisplayName, "player", isAdmin)
+                end
+            end
+        end
+    end
+
+    if F.Zombies then
+        for i = 1, #zCache do
+            local e = zCache[i]
+            local m, hum = e[1], e[2]
+            if m.Parent and hum.Health > 0 then
+                local boss = hum.MaxHealth > 500 or m:GetAttribute("SuperRig") == true
+                drawTarget(m, hum, m.Name, boss and "boss" or "zombie", false)
+            end
+        end
+    end
+
+    for model, d in pairs(Hub.ESP) do
+        if not seen[model] then
+            if model.Parent == nil then
+                killDraw(model)
+            else
+                for _, v in pairs(d) do v.Visible = false end
+            end
+        end
+    end
+end
+
+if hasDrawing then
+    local acc = 0
+    Hub.Conns[#Hub.Conns + 1] = RunService.RenderStepped:Connect(function(dt)
+        if not F.ESP then
+            if next(Hub.ESP) then
+                for _, d in pairs(Hub.ESP) do
+                    for _, v in pairs(d) do v.Visible = false end
+                end
+            end
+            return
+        end
+        acc = acc + dt
+        local interval = F.LowPower and (1 / 12) or (1 / math.max(F.FPS, 5))
+        if acc < interval then return end
+        acc = 0
+        pcall(updateESP)
+    end)
+end
+
+-- ================= COMBAT =================
+local function applyCombat()
+    local n = 0
+    for _, f in pairs(getgc(true)) do
+        if type(f) == "function" and not Hub.Hooked[f] then
+            local ok, nm = pcall(debug.info, f, "n")
+            if ok and nm then
+                if nm == "shotSpread" and F.NoSpread then
+                    Hub.Hooked[f] = true
+                    local orig
+                    local ok2 = pcall(function() orig = hookfunction(f, function() return 0, false end) end)
+                    if ok2 and orig then
+                        table.insert(Hub.Restore, function() pcall(function() hookfunction(f, orig) end) end)
+                    end
+                    n = n + 1
+                elseif nm == "addRecoil" and F.NoRecoil then
+                    Hub.Hooked[f] = true
+                    local orig
+                    local ok2 = pcall(function() orig = hookfunction(f, function() end) end)
+                    if ok2 and orig then
+                        table.insert(Hub.Restore, function() pcall(function() hookfunction(f, orig) end) end)
+                    end
+                    n = n + 1
+                end
+            end
+        end
+    end
+    return n
+end
+
+local function patchConfig()
+    local n = 0
+    for _, t in pairs(getgc(true)) do
+        if type(t) == "table" then
+            pcall(function()
+                if type(t.Spread) == "number" or type(t.Recoil) == "number" then
+                    setreadonly(t, false)
+                    if type(t.Spread) == "number" then t.Spread = 0 end
+                    if type(t.Recoil) == "number" then t.Recoil = 0 end
+                    n = n + 1
+                end
+            end)
+        end
+    end
+    return n
+end
+
+-- ================= LOOPS =================
+task.spawn(function()
+    while Hub.Running do
+        pcall(scanAdmins)
+        task.wait(3)
+    end
+end)
+
+task.spawn(function()
+    while Hub.Running do
+        if F.Zombies then pcall(refreshZombies) end
+        task.wait(0.5)
+    end
+end)
+
+local vu = game:GetService("VirtualUser")
+Hub.Conns[#Hub.Conns + 1] = LP.Idled:Connect(function()
+    if F.AntiAFK then
+        pcall(function()
+            vu:CaptureController()
+            vu:ClickButton2(Vector2.new())
+        end)
+    end
+end)
+
+-- ================= UI BUILD =================
+UI:SetTitle("2K | WarZ สยาม")
+
+local tabESP = UI:Tab("ESP")
+local s1 = tabESP:Section("ระยะ / เป้าหมาย")
+s1:Slider({Name = "ระยะมองเห็น", Min = 100, Max = 3000, Step = 50, Default = 1000, Suffix = "m", Callback = function(v) F.Range = v end})
+s1:Toggle({Name = "เปิด ESP", Default = true, Callback = function(v) F.ESP = v end})
+s1:Toggle({Name = "ผู้เล่น", Default = true, Callback = function(v) F.Players = v end})
+s1:Toggle({Name = "ซอมบี้ / บอส", Default = true, Callback = function(v) F.Zombies = v end})
+
+local s2 = tabESP:Section("การแสดงผล")
+s2:Toggle({Name = "กล่อง", Default = true, Callback = function(v) F.Box = v end})
+s2:Toggle({Name = "หลอดเลือด", Default = true, Callback = function(v) F.Health = v end})
+s2:Toggle({Name = "ชื่อ", Default = true, Callback = function(v) F.Name = v end})
+s2:Toggle({Name = "ระยะห่าง", Default = true, Callback = function(v) F.Distance = v end})
+s2:Toggle({Name = "แจ้งเตือนแอดมิน", Default = true, Callback = function(v) F.AdminAlert = v end})
+
+local s3 = tabESP:Section("ลดอาการหน่วง")
+s3:Slider({Name = "อัตราอัปเดต ESP (FPS)", Min = 10, Max = 60, Step = 5, Default = 30, Callback = function(v) F.FPS = v end})
+s3:Toggle({Name = "โหมดประหยัด (12 FPS / จำกัดเป้า 40)", Default = false, Callback = function(v)
+    F.LowPower = v
+    UI:Notify({Title = "โหมดประหยัด", Text = v and "เปิด - ลดภาระเครื่อง" or "ปิด - ลื่นเต็มที่", Duration = 3})
+end})
+s3:Button({Name = "ล้าง Drawing ที่ค้าง", Callback = function()
+    local n = 0
+    for m, d in pairs(Hub.ESP) do
+        for _, v in pairs(d) do pcall(function() v:Remove() end) end
+        Hub.ESP[m] = nil
+        n = n + 1
+    end
+    UI:Notify({Title = "ล้างแล้ว", Text = n .. " เป้าหมาย", Duration = 3})
+end})
+
+local tabC = UI:Tab("COMBAT")
+local c1 = tabC:Section("กระสุน")
+c1:Toggle({Name = "กระสุนตรง (No Spread)", Default = false, Callback = function(v)
+    F.NoSpread = v
+    if v then local n = applyCombat(); UI:Notify({Title = "No Spread", Text = "ฮุกแล้ว " .. n .. " ฟังก์ชัน", Duration = 4}) end
+end})
+c1:Toggle({Name = "ลดแรงดีด (No Recoil)", Default = false, Callback = function(v)
+    F.NoRecoil = v
+    if v then local n = applyCombat(); UI:Notify({Title = "No Recoil", Text = "ฮุกแล้ว " .. n .. " ฟังก์ชัน", Duration = 4}) end
+end})
+c1:Button({Name = "แพทช์สเปรด/รีคอยล์ใน Config", Callback = function()
+    local n = patchConfig()
+    UI:Notify({Title = "แพทช์แล้ว", Text = n .. " ตาราง", Duration = 4})
+end})
+
+local tabM = UI:Tab("MISC")
+local m1 = tabM:Section("ปิดสคริปต์")
+m1:Button({Name = "ปิดสคริปต์ทั้งหมด (Panic)", Desc = "คืนฮุก + ลบ ESP + ปิด GUI ทั้งหมด", Callback = function()
+    pcall(function() Hub.Stop() end)
+end})
+m1:Keybind({Name = "ปุ่มลัดปิดสคริปต์", Default = Enum.KeyCode.RightShift, Callback = function()
+    pcall(function() Hub.Stop() end)
+end})
+
+local m2 = tabM:Section("ป้องกันการตรวจสอบ")
+m2:Toggle({Name = "บล็อก AcReport (กันแจ้งแอดมิน)", Default = true, Callback = function(v) F.AntiReport = v end})
+m2:Toggle({Name = "กันเตะ (Anti-Kick)", Default = true, Callback = function(v) F.AntiKick = v end})
+m2:Toggle({Name = "ซ่อน GUI", Default = false, Callback = function(v) if Hub.Gui then Hub.Gui.Enabled = not v end end})
+m2:Button({Name = "ย้าย GUI เข้า CoreGui + Protect", Callback = function()
+    local ok = protectUI()
+    UI:Notify({Title = "Anti-Inspect", Text = ok and "ซ่อน GUI เรียบร้อย" or "ไม่พบ GUI", Duration = 4})
+end})
+
+local m3 = tabM:Section("อื่นๆ")
+m3:Toggle({Name = "Anti-AFK", Default = true, Callback = function(v) F.AntiAFK = v end})
+adminLabel = m3:Label("แอดมินในเซิร์ฟ: กำลังสแกน...")
+
+UI:AddSettingsTab()
+UI:Toggle(true)
+protectUI()
+pcall(scanAdmins)
+pcall(refreshZombies)
+
+print("[2K] WarZ hub v1.2 ready | Drawing: " .. tostring(hasDrawing) .. " | zombies: " .. #zCache)
