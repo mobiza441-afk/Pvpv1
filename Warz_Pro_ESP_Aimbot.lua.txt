@@ -1,0 +1,406 @@
+-- =====================================================================
+-- 2K ROBLOX AI — WARZ ADVANCED ESP & AIMBOT (MOBILE & PC)
+-- PlaceId: 80431433037415 ("Warz ไออ้วนZ - โซนปลอดภัย")
+-- =====================================================================
+
+if getgenv().TwoK_Warz then
+    pcall(getgenv().TwoK_Warz.Stop)
+end
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = (gethui and gethui()) or game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- Anti-Ban Hook
+pcall(function()
+    local mt = getrawmetatable(game)
+    local oldNamecall = mt.__namecall
+    setreadonly(mt, false)
+    mt.__namecall = newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+        if (method == "FireServer" or method == "InvokeServer") then
+            local name = self.Name
+            if name == "AcReport" or name == "AcEvidence" or name == "DiagLog" or name == "CaptureTest" then
+                return
+            end
+        end
+        return oldNamecall(self, ...)
+    end)
+    setreadonly(mt, true)
+end)
+
+local Config = {
+    Enabled = true,
+    BoxESP = true,
+    HealthBar = true,
+    DistanceESP = true,
+    MaxDistance = 3000,
+    Aimbot = false,
+    AimTarget = "Head"
+}
+
+local Hub = { Running = true, Connections = {} }
+getgenv().TwoK_Warz = Hub
+
+function Hub.Stop()
+    Hub.Running = false
+    for _, conn in ipairs(Hub.Connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    if Hub.ScreenGui then
+        pcall(function() Hub.ScreenGui:Destroy() end)
+    end
+end
+
+local Drawings = {}
+
+local function createDrawing(player)
+    local box = Drawing.new("Square")
+    box.Visible = false
+    box.Thickness = 1.5
+    box.Color = Color3.fromRGB(0, 255, 120)
+    box.Filled = false
+
+    local healthBarBg = Drawing.new("Square")
+    healthBarBg.Visible = false
+    healthBarBg.Thickness = 1
+    healthBarBg.Color = Color3.fromRGB(0, 0, 0)
+    healthBarBg.Filled = true
+
+    local healthBar = Drawing.new("Square")
+    healthBar.Visible = false
+    healthBar.Thickness = 1
+    healthBar.Color = Color3.fromRGB(0, 255, 0)
+    healthBar.Filled = true
+
+    local nameTag = Drawing.new("Text")
+    nameTag.Visible = false
+    nameTag.Size = 14
+    nameTag.Center = true
+    nameTag.Outline = true
+    nameTag.Color = Color3.fromRGB(255, 255, 255)
+
+    Drawings[player] = { Box = box, HBg = healthBarBg, HBar = healthBar, Tag = nameTag }
+end
+
+local function removeDrawing(player)
+    if Drawings[player] then
+        pcall(function()
+            Drawings[player].Box:Remove()
+            Drawings[player].HBg:Remove()
+            Drawings[player].HBar:Remove()
+            Drawings[player].Tag:Remove()
+        end)
+        Drawings[player] = nil
+    end
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+    if p ~= LocalPlayer then createDrawing(p) end
+end
+table.insert(Hub.Connections, Players.PlayerAdded:Connect(createDrawing))
+table.insert(Hub.Connections, Players.PlayerRemoving:Connect(removeDrawing))
+
+local isAiming = false
+table.insert(Hub.Connections, UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+        isAiming = true
+    end
+end))
+table.insert(Hub.Connections, UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+        isAiming = false
+    end
+end))
+
+local function getClosestPlayer()
+    local closest = nil
+    local shortestDist = math.huge
+    local mousePos = UserInputService:GetMouseLocation()
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local char = p.Character
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local targetPart = char:FindFirstChild(Config.AimTarget) or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+            
+            if hum and hum.Health > 0 and targetPart then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                    if dist < shortestDist and dist < 300 then
+                        shortestDist = dist
+                        closest = targetPart
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+table.insert(Hub.Connections, RunService.RenderStepped:Connect(function()
+    if Config.Aimbot and isAiming then
+        local target = getClosestPlayer()
+        if target then
+            Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+        end
+    end
+
+    for p, d in pairs(Drawings) do
+        local char = p.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local head = char and char:FindFirstChild("Head")
+
+        if Config.Enabled and char and hrp and hum and hum.Health > 0 and head then
+            local dist = (Camera.CFrame.Position - hrp.Position).Magnitude
+            if dist <= Config.MaxDistance then
+                local topPos = head.Position + Vector3.new(0, 0.95, 0)
+                local botPos = hrp.Position - Vector3.new(0, 3.8, 0)
+
+                local topScreen, topOn = Camera:WorldToViewportPoint(topPos)
+                local botScreen, botOn = Camera:WorldToViewportPoint(botPos)
+
+                if topOn or botOn then
+                    local height = math.abs(topScreen.Y - botScreen.Y)
+                    local width = height * 0.55
+                    local x = topScreen.X - width / 2
+                    local y = topScreen.Y
+
+                    if Config.BoxESP then
+                        d.Box.Visible = true
+                        d.Box.Size = Vector2.new(width, height)
+                        d.Box.Position = Vector2.new(x, y)
+                        d.Box.Color = (hum.Health <= 25) and Color3.fromRGB(255, 50, 50) or Color3.fromRGB(0, 255, 120)
+                    else
+                        d.Box.Visible = false
+                    end
+
+                    if Config.HealthBar then
+                        d.HBg.Visible = true
+                        d.HBg.Size = Vector2.new(3, height)
+                        d.HBg.Position = Vector2.new(x - 6, y)
+
+                        local hpHeight = height * math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                        d.HBar.Visible = true
+                        d.HBar.Size = Vector2.new(1, hpHeight)
+                        d.HBar.Position = Vector2.new(x - 5, y + (height - hpHeight))
+                    else
+                        d.HBg.Visible = false
+                        d.HBar.Visible = false
+                    end
+
+                    if Config.DistanceESP then
+                        d.Tag.Visible = true
+                        d.Tag.Text = string.format("%s [%dm]", p.Name, math.floor(dist))
+                        d.Tag.Position = Vector2.new(topScreen.X, y - 18)
+                    else
+                        d.Tag.Visible = false
+                    end
+                else
+                    d.Box.Visible = false
+                    d.HBg.Visible = false
+                    d.HBar.Visible = false
+                    d.Tag.Visible = false
+                end
+            else
+                d.Box.Visible = false
+                d.HBg.Visible = false
+                d.HBar.Visible = false
+                d.Tag.Visible = false
+            end
+        else
+            d.Box.Visible = false
+            d.HBg.Visible = false
+            d.HBar.Visible = false
+            d.Tag.Visible = false
+        end
+    end
+end))
+
+-- UI
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TwoK_WarzGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+Hub.ScreenGui = ScreenGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 360, 0, 420)
+MainFrame.Position = UDim2.new(0.5, -180, 0.5, -210)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+Instance.new("UIStroke", MainFrame).Color = Color3.fromRGB(0, 255, 120)
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 40)
+TitleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+TitleBar.Parent = MainFrame
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 10)
+
+local TitleText = Instance.new("TextLabel")
+TitleText.Size = UDim2.new(1, -80, 1, 0)
+TitleText.Position = UDim2.new(0, 12, 0, 0)
+TitleText.BackgroundTransparency = 1
+TitleText.Font = Enum.Font.GothamBold
+TitleText.Text = "2K | Warz Pro ESP & Aimbot"
+TitleText.TextColor3 = Color3.fromRGB(0, 255, 120)
+TitleText.TextSize = 15
+TitleText.TextXAlignment = Enum.TextXAlignment.Left
+TitleText.Parent = TitleBar
+
+local HideBtn = Instance.new("TextButton")
+HideBtn.Size = UDim2.new(0, 32, 0, 32)
+HideBtn.Position = UDim2.new(1, -40, 0, 4)
+HideBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+HideBtn.Font = Enum.Font.GothamBold
+HideBtn.Text = "-"
+HideBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+HideBtn.TextSize = 18
+HideBtn.Parent = TitleBar
+Instance.new("UICorner", HideBtn).CornerRadius = UDim.new(0, 6)
+
+local OpenBtn = Instance.new("TextButton")
+OpenBtn.Size = UDim2.new(0, 50, 0, 50)
+OpenBtn.Position = UDim2.new(0, 20, 0.5, -25)
+OpenBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+OpenBtn.Font = Enum.Font.GothamBold
+OpenBtn.Text = "2K"
+OpenBtn.TextColor3 = Color3.fromRGB(0, 255, 120)
+OpenBtn.TextSize = 16
+OpenBtn.Visible = false
+OpenBtn.Active = true
+OpenBtn.Draggable = true
+OpenBtn.Parent = ScreenGui
+Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1, 0)
+Instance.new("UIStroke", OpenBtn).Color = Color3.fromRGB(0, 255, 120)
+
+HideBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = false
+    OpenBtn.Visible = true
+end)
+
+OpenBtn.MouseButton1Click:Connect(function()
+    MainFrame.Visible = true
+    OpenBtn.Visible = false
+end)
+
+local Scroll = Instance.new("ScrollingFrame")
+Scroll.Size = UDim2.new(1, -16, 1, -55)
+Scroll.Position = UDim2.new(0, 8, 0, 48)
+Scroll.BackgroundTransparency = 1
+Scroll.CanvasSize = UDim2.new(0, 0, 0, 480)
+Scroll.ScrollBarThickness = 4
+Scroll.Parent = MainFrame
+
+local UIListLayout = Instance.new("UIListLayout")
+UIListLayout.SortOrder = Enum.SortOrder.LayoutIndex
+UIListLayout.Padding = UDim.new(0, 10)
+UIListLayout.Parent = Scroll
+
+local function createToggle(name, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 44)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    frame.Parent = Scroll
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 1, 0)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.Text = name
+    lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
+    lbl.TextSize = 14
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0, 44, 0, 26)
+    btn.Position = UDim2.new(1, -52, 0.5, -13)
+    btn.BackgroundColor3 = default and Color3.fromRGB(0, 255, 120) or Color3.fromRGB(60, 60, 75)
+    btn.Text = ""
+    btn.Parent = frame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+
+    local state = default
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and Color3.fromRGB(0, 255, 120) or Color3.fromRGB(60, 60, 75)
+        callback(state)
+    end)
+end
+
+local function createSlider(name, min, max, default, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 60)
+    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    frame.Parent = Scroll
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -20, 0, 26)
+    lbl.Position = UDim2.new(0, 12, 0, 4)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.Text = string.format("%s: %d m", name, default)
+    lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
+    lbl.TextSize = 14
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local bar = Instance.new("TextButton")
+    bar.Size = UDim2.new(1, -24, 0, 12)
+    bar.Position = UDim2.new(0, 12, 0, 36)
+    bar.BackgroundColor3 = Color3.fromRGB(50, 50, 65)
+    bar.Text = ""
+    bar.Parent = frame
+    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((default - min)/(max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(0, 255, 120)
+    fill.Parent = bar
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local dragging = false
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local pos = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+            fill.Size = UDim2.new(pos, 0, 1, 0)
+            local val = math.floor(min + (max - min) * pos)
+            lbl.Text = string.format("%s: %d m", name, val)
+            callback(val)
+        end
+    end)
+end
+
+createToggle("ESP Master Toggle", Config.Enabled, function(v) Config.Enabled = v end)
+createToggle("ESP Box", Config.BoxESP, function(v) Config.BoxESP = v end)
+createToggle("ESP Health Bar", Config.HealthBar, function(v) Config.HealthBar = v end)
+createToggle("ESP Distance & Name", Config.DistanceESP, function(v) Config.DistanceESP = v.v end)
+createSlider("Max Distance", 100, 3000, 3000, function(v) Config.MaxDistance = v end)
+createToggle("Aimbot (Right Click / Touch)", Config.Aimbot, function(v) Config.Aimbot = v end)
+createToggle("Aimbot Target Head", true, function(v) Config.AimTarget = v and "Head" or "HumanoidRootPart" end)
+
+print("2K Warz Pro Menu Loaded successfully!")
+return "OK"
