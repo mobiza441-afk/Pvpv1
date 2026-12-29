@@ -1,0 +1,269 @@
+-- 2K | Warz Combat & ESP Hub (Prism UI - แยกชื่อ/ระยะ + เปลี่ยนสีได้)
+if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local ColorList = {
+    ["เขียว"] = Color3.fromRGB(0, 255, 128),
+    ["แดง"] = Color3.fromRGB(255, 60, 60),
+    ["เหลือง"] = Color3.fromRGB(255, 220, 0),
+    ["ฟ้า"] = Color3.fromRGB(0, 200, 255),
+    ["ชมพู"] = Color3.fromRGB(255, 105, 180),
+    ["ขาว"] = Color3.fromRGB(255, 255, 255),
+    ["ส้ม"] = Color3.fromRGB(255, 140, 0),
+    ["ม่วง"] = Color3.fromRGB(180, 80, 255),
+}
+local ColorNames = { "เขียว", "แดง", "เหลือง", "ฟ้า", "ชมพู", "ขาว", "ส้ม", "ม่วง" }
+
+local Hub = { Running = true, Flags = {
+    EspBox = false,
+    EspHealth = false,
+    EspName = false,
+    EspDist = false,
+    MaxDist = 3000,
+    BoxColor = ColorList["เขียว"],
+    DistColor = ColorList["เหลือง"],
+    AimAssist = false,
+    AimLock = false,
+    AutoHeal = false,
+    HealPct = 50,
+}, Conns = {} }
+getgenv().TwoK = Hub
+
+local DrawingCache = {}
+
+local function createDrawing(class, properties)
+    local ok, obj = pcall(function() return Drawing.new(class) end)
+    if ok and obj then
+        for k, v in pairs(properties) do pcall(function() obj[k] = v end) end
+        return obj
+    end
+    return nil
+end
+
+local function getPlayerDrawings(player)
+    if DrawingCache[player] then return DrawingCache[player] end
+    local cache = {
+        Box = createDrawing("Square", { Visible = false, Thickness = 1.5, Color = Hub.Flags.BoxColor, Filled = false }),
+        HealthBg = createDrawing("Line", { Visible = false, Thickness = 3, Color = Color3.fromRGB(45, 45, 45) }),
+        HealthBar = createDrawing("Line", { Visible = false, Thickness = 3, Color = Color3.fromRGB(0, 255, 0) }),
+        NameText = createDrawing("Text", { Visible = false, Size = 14, Center = true, Outline = true, Color = Color3.fromRGB(255, 255, 255) }),
+        DistText = createDrawing("Text", { Visible = false, Size = 14, Center = true, Outline = true, Color = Hub.Flags.DistColor }),
+    }
+    DrawingCache[player] = cache
+    return cache
+end
+
+function Hub.Stop()
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() Hub.UI:Destroy() end)
+    for _, cache in pairs(DrawingCache) do
+        for _, obj in pairs(cache) do pcall(function() obj:Remove() end) end
+    end
+    table.clear(DrawingCache)
+    getgenv().TwoK = nil
+end
+
+local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+Hub.UI = UI
+UI:SetTitle("2K | Warz Combat & ESP")
+
+local TabESP = UI:Tab("มองทะลุ (ESP)")
+local SecESP = TabESP:Section("ตั้งค่า ESP ผู้เล่น")
+SecESP:Toggle({ Name = "ESP กรอบ", Default = false, Callback = function(v) Hub.Flags.EspBox = v end })
+SecESP:Toggle({ Name = "ESP หลอดเลือด", Default = false, Callback = function(v) Hub.Flags.EspHealth = v end })
+SecESP:Toggle({ Name = "ESP ชื่อผู้เล่น", Default = false, Callback = function(v) Hub.Flags.EspName = v end })
+SecESP:Toggle({ Name = "ESP ระยะห่าง", Default = false, Callback = function(v) Hub.Flags.EspDist = v end })
+SecESP:Slider({ Name = "ระยะสูงสุด (M)", Min = 100, Max = 3000, Step = 50, Default = 3000, Callback = function(v) Hub.Flags.MaxDist = v end })
+
+local SecColor = TabESP:Section("ตั้งค่าสี")
+SecColor:Dropdown({ Name = "สีกรอบ ESP", Options = ColorNames, Default = "เขียว", Callback = function(v)
+    Hub.Flags.BoxColor = ColorList[v] or Color3.fromRGB(0, 255, 128)
+end })
+SecColor:Dropdown({ Name = "สีข้อความระยะห่าง", Options = ColorNames, Default = "เหลือง", Callback = function(v)
+    Hub.Flags.DistColor = ColorList[v] or Color3.fromRGB(255, 220, 0)
+end })
+
+local TabCombat = UI:Tab("ต่อสู้ (Combat)")
+local SecCombat = TabCombat:Section("ระบบช่วยเล็งและปั๊มยาแยกอิสระ")
+SecCombat:Toggle({ Name = "Aim-Assist (ช่วยเล็งเบา)", Default = false, Callback = function(v) Hub.Flags.AimAssist = v end })
+SecCombat:Toggle({ Name = "Aim-Locking (ล็อกเป้าแน่น)", Default = false, Callback = function(v) Hub.Flags.AimLock = v end })
+SecCombat:Toggle({ Name = "ปั๊มยาอัตโนมัติ", Default = false, Callback = function(v) Hub.Flags.AutoHeal = v end })
+SecCombat:Slider({ Name = "เลือดขั้นต่ำปั๊มยา (%)", Min = 10, Max = 90, Step = 5, Default = 50, Callback = function(v) Hub.Flags.HealPct = v end })
+
+local TabMisc = UI:Tab("ระบบ")
+local SecMisc = TabMisc:Section("จัดการสคริปต์")
+SecMisc:Button({ Name = "ทำลายสคริปต์ (ปิดทุกอย่าง)", Desc = "ลบ GUI, ESP และการทำงานทั้งหมดทันที", Callback = function() Hub.Stop() end })
+
+UI:AddSettingsTab()
+UI:Toggle(true)
+
+-- เลือกจุดที่มองเห็นได้จริง (หัว -> ตัว -> เท้า) ไม่ล็อกซ้ำซาก
+local function getBestVisibleTarget(p)
+    local char = p.Character
+    if not char then return nil end
+    local parts = { "Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart" }
+    local camPos = Camera.CFrame.Position
+    local rp = RaycastParams.new()
+    rp.FilterDescendantsInstances = { LocalPlayer.Character }
+    rp.FilterType = Enum.RaycastFilterType.Blacklist
+    rp.IgnoreWater = true
+
+    for _, partName in ipairs(parts) do
+        local part = char:FindFirstChild(partName)
+        if part then
+            local _, onScreen = Camera:WorldToViewportPoint(part.Position)
+            if onScreen then
+                local res = Workspace:Raycast(camPos, part.Position - camPos, rp)
+                if not res or res.Instance:IsDescendantOf(char) then
+                    return part
+                end
+            end
+        end
+    end
+    for _, partName in ipairs(parts) do
+        local part = char:FindFirstChild(partName)
+        if part then
+            local _, onScreen = Camera:WorldToViewportPoint(part.Position)
+            if onScreen then return part end
+        end
+    end
+    return nil
+end
+
+local function getClosestTarget()
+    local closestPart, shortest = nil, math.huge
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return nil end
+    local myPos = myRoot.Position
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            local root = p.Character:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and root then
+                local dist = (root.Position - myPos).Magnitude
+                if dist <= Hub.Flags.MaxDist then
+                    local part = getBestVisibleTarget(p)
+                    if part then
+                        local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+                        if onScreen then
+                            local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                            if d < shortest then
+                                shortest = d
+                                closestPart = part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closestPart
+end
+
+table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
+    if not Hub.Running then return end
+    local myChar = LocalPlayer.Character
+    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        local cache = getPlayerDrawings(p)
+        local char = p.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local show = false
+
+        if p ~= LocalPlayer and char and root and hum and hum.Health > 0 and myRoot then
+            local dist = (root.Position - myRoot.Position).Magnitude
+            if dist <= Hub.Flags.MaxDist then
+                local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+                if onScreen then
+                    show = true
+                    local size = Vector2.new(2000 / pos.Z, 3000 / pos.Z)
+                    local boxPos = Vector2.new(pos.X - size.X / 2, pos.Y - size.Y / 2)
+
+                    if cache.Box then
+                        cache.Box.Visible = Hub.Flags.EspBox
+                        cache.Box.Color = Hub.Flags.BoxColor
+                        cache.Box.Size = size
+                        cache.Box.Position = boxPos
+                    end
+
+                    if cache.HealthBg and cache.HealthBar then
+                        local hVis = Hub.Flags.EspHealth
+                        cache.HealthBg.Visible = hVis
+                        cache.HealthBar.Visible = hVis
+                        if hVis then
+                            local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+                            cache.HealthBg.From = Vector2.new(boxPos.X - 6, boxPos.Y + size.Y)
+                            cache.HealthBg.To = Vector2.new(boxPos.X - 6, boxPos.Y)
+                            cache.HealthBar.From = Vector2.new(boxPos.X - 6, boxPos.Y + size.Y)
+                            cache.HealthBar.To = Vector2.new(boxPos.X - 6, boxPos.Y + (size.Y * (1 - ratio)))
+                            cache.HealthBar.Color = Color3.fromRGB(255 * (1 - ratio), 255 * ratio, 0)
+                        end
+                    end
+
+                    -- ชื่อ (แยก)
+                    if cache.NameText then
+                        cache.NameText.Visible = Hub.Flags.EspName
+                        if Hub.Flags.EspName then
+                            cache.NameText.Text = p.Name
+                            cache.NameText.Position = Vector2.new(pos.X, boxPos.Y - 36)
+                        end
+                    end
+
+                    -- ระยะห่าง (แยก + สีปรับได้)
+                    if cache.DistText then
+                        cache.DistText.Visible = Hub.Flags.EspDist
+                        if Hub.Flags.EspDist then
+                            cache.DistText.Text = string.format("[%dM] %d%%", math.floor(dist), math.floor((hum.Health / math.max(hum.MaxHealth, 1)) * 100))
+                            cache.DistText.Color = Hub.Flags.DistColor
+                            cache.DistText.Position = Vector2.new(pos.X, boxPos.Y + size.Y + 4)
+                        end
+                    end
+                end
+            end
+        end
+
+        if not show and cache then
+            for _, obj in pairs(cache) do
+                if obj then obj.Visible = false end
+            end
+        end
+    end
+
+    -- Aim-Assist / Aim-Locking (ล็อกจุดที่มองเห็นใกล้สุด)
+    if Hub.Flags.AimLock then
+        local t = getClosestTarget()
+        if t then Camera.CFrame = CFrame.new(Camera.CFrame.Position, t.Position) end
+    elseif Hub.Flags.AimAssist then
+        local t = getClosestTarget()
+        if t then
+            local camPos = Camera.CFrame.Position
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(camPos, t.Position), 0.2)
+        end
+    end
+
+    -- Auto Heal
+    if Hub.Flags.AutoHeal then
+        local hum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and (hum.Health / math.max(hum.MaxHealth, 1)) * 100 <= Hub.Flags.HealPct then
+            pcall(function()
+                local rem = ReplicatedStorage:FindFirstChild("Remotes")
+                local invOp = rem and rem:FindFirstChild("InventoryOp")
+                if invOp then invOp:FireServer("use", 1, 101101, 0) end
+            end)
+        end
+    end
+end))
+
+print("2K Hub loaded OK | ESP แยกชื่อ/ระยะ + เปลี่ยนสีได้")
