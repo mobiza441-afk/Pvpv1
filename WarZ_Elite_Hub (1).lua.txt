@@ -1,0 +1,314 @@
+-- WarZ Elite Hub v2.5
+if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
+local Hub = { Running = true, Flags = {}, Conns = {} }
+getgenv().TwoK = Hub
+
+-- Block AntiCheat report
+local mt = getrawmetatable(game)
+local oldNamecall = mt.__namecall
+setreadonly(mt, false)
+mt.__namecall = newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+    if method == "FireServer" and self.Name == "AcReport" then
+        return nil
+    end
+    return oldNamecall(self, ...)
+end)
+setreadonly(mt, true)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ESP Configuration & Tables
+local ESP = {
+    Enabled = false,
+    Boxes = false,
+    HealthBars = false,
+    Names = false,
+    Distances = false,
+    MaxDist = 3500,
+    Cache = {}
+}
+
+local function createDrawing(class, properties)
+    local obj = Drawing.new(class)
+    for k, v in pairs(properties) do
+        obj[k] = v
+    end
+    return obj
+end
+
+local function removeESP(player)
+    if ESP.Cache[player] then
+        for _, drawing in pairs(ESP.Cache[player]) do
+            pcall(function() drawing:Remove() end)
+        end
+        ESP.Cache[player] = nil
+    end
+end
+
+local function clearAllESP()
+    for _, p in pairs(Players:GetPlayers()) do
+        removeESP(p)
+    end
+end
+
+-- Aimbot Config
+local Aimbot = {
+    Enabled = false,
+    TargetPart = "Head", -- "Head" or "HumanoidRootPart"
+    Smoothness = 0.2, -- 1.0 = instant/hard lock, <1.0 = smooth/legit
+    MobileButton = false,
+    Locking = false
+}
+
+table.insert(Hub.Conns, UserInputService.InputBegan:Connect(function(input, gpe)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+        if Aimbot.MobileButton or input.UserInputType == Enum.UserInputType.MouseButton2 then
+            Aimbot.Locking = true
+        end
+    end
+end))
+table.insert(Hub.Conns, UserInputService.InputEnded:Connect(function(input, gpe)
+    if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+        Aimbot.Locking = false
+    end
+end))
+
+-- UI 2K Prism
+local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+Hub.UI = UI
+
+UI:SetTitle("2K | WarZ Elite Hub")
+
+local Tab1 = UI:Tab("การมองเห็น (ESP)")
+local Sec1 = Tab1:Section("ตั้งค่าการมองเห็น")
+
+Sec1:Toggle({
+    Name = "เปิด ESP ทั้งหมด",
+    Default = false,
+    Callback = function(v)
+        ESP.Enabled = v
+        if not v then clearAllESP() end
+    end
+})
+
+Sec1:Toggle({
+    Name = "กรอบตัวละคร (Box)",
+    Default = false,
+    Callback = function(v)
+        ESP.Boxes = v
+    end
+})
+
+Sec1:Toggle({
+    Name = "หลอดเลือด (Health Bar)",
+    Default = false,
+    Callback = function(v)
+        ESP.HealthBars = v
+    end
+})
+
+Sec1:Toggle({
+    Name = "ชื่อผู้เล่น (Name)",
+    Default = false,
+    Callback = function(v)
+        ESP.Names = v
+    end
+})
+
+Sec1:Toggle({
+    Name = "ระยะห่าง (Distance)",
+    Default = false,
+    Callback = function(v)
+        ESP.Distances = v
+    end
+})
+
+local Tab2 = UI:Tab("ระบบต่อสู้")
+local Sec2 = Tab2:Section("ล็อกเป้า (Aimbot)")
+
+Sec2:Toggle({
+    Name = "เปิดระบบ Aimbot",
+    Default = false,
+    Callback = function(v)
+        Aimbot.Enabled = v
+    end
+})
+
+Sec2:Dropdown({
+    Name = "เป้าหมายล็อก",
+    Options = {"หัว (Head)", "ลำตัว (Torso)"},
+    Default = "หัว (Head)",
+    Callback = function(v)
+        if v == "หัว (Head)" then
+            Aimbot.TargetPart = "Head"
+        else
+            Aimbot.TargetPart = "HumanoidRootPart"
+        end
+    end
+})
+
+Sec2:Slider({
+    Name = "ความเนียน (Smoothness)",
+    Min = 0.05,
+    Max = 1.0,
+    Step = 0.05,
+    Default = 0.2,
+    Callback = function(v)
+        Aimbot.Smoothness = v
+    end
+})
+
+Sec2:Toggle({
+    Name = "โหมดมือถือ (ล็อกอัตโนมัติ)",
+    Default = false,
+    Callback = function(v)
+        Aimbot.MobileButton = v
+        if v then Aimbot.Locking = true else Aimbot.Locking = false end
+    end
+})
+
+local Tab3 = UI:Tab("ความปลอดภัย")
+local Sec3 = Tab3:Section("ป้องกันการแบน")
+
+Sec3:Label("สถานะ: บล็อก AcReport สำเร็จ")
+
+UI:AddSettingsTab()
+UI:Toggle(true)
+
+-- Closest player for Aimbot
+local function getClosestPlayer()
+    local target = nil
+    local shortestDist = math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChildOfClass("Humanoid") then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hum.Health > 0 then
+                local part = p.Character:FindFirstChild(Aimbot.TargetPart) or p.Character:FindFirstChild("HumanoidRootPart")
+                local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+                if onScreen then
+                    local dist = (part.Position - Camera.CFrame.Position).Magnitude
+                    if dist <= ESP.MaxDist and dist < shortestDist then
+                        shortestDist = dist
+                        target = part
+                    end
+                end
+            end
+        end
+    end
+    return target
+end
+
+-- Render loop
+table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
+    if ESP.Enabled then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then
+                local char = p.Character
+                if char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChildOfClass("Humanoid") then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    local rootPart = char.HumanoidRootPart
+                    local dist = (rootPart.Position - Camera.CFrame.Position).Magnitude
+
+                    if hum.Health > 0 and dist <= ESP.MaxDist then
+                        if not ESP.Cache[p] then
+                            ESP.Cache[p] = {
+                                Box = createDrawing("Square", {Thickness = 1.5, Filled = false, Color = Color3.fromRGB(0, 255, 128)}),
+                                HealthBar = createDrawing("Line", {Thickness = 3}),
+                                HealthBG = createDrawing("Line", {Thickness = 5, Color = Color3.fromRGB(40,40,40)}),
+                                NameText = createDrawing("Text", {Size = 13, Center = true, Outline = true, Color = Color3.fromRGB(255,255,255)}),
+                                DistText = createDrawing("Text", {Size = 12, Center = true, Outline = true, Color = Color3.fromRGB(0, 220, 255)}),
+                            }
+                        end
+
+                        local c = ESP.Cache[p]
+                        local head = char:FindFirstChild("Head")
+                        local topPart = head or rootPart
+                        local topPos, topOnScreen = Camera:WorldToViewportPoint(topPart.Position + Vector3.new(0, 0.8, 0))
+                        local botPos, botOnScreen = Camera:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 2.8, 0))
+
+                        if topOnScreen or botOnScreen then
+                            local height = math.abs(botPos.Y - topPos.Y)
+                            local width = height * 0.65
+                            local centerX = topPos.X
+
+                            -- Box
+                            if ESP.Boxes then
+                                c.Box.Visible = true
+                                c.Box.Size = Vector2.new(width, height)
+                                c.Box.Position = Vector2.new(centerX - width/2, topPos.Y)
+                            else
+                                c.Box.Visible = false
+                            end
+
+                            -- Health Bar
+                            if ESP.HealthBars then
+                                local healthPct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                                local barX = centerX - width/2 - 6
+                                c.HealthBG.Visible = true
+                                c.HealthBG.From = Vector2.new(barX, botPos.Y)
+                                c.HealthBG.To = Vector2.new(barX, topPos.Y)
+
+                                c.HealthBar.Visible = true
+                                c.HealthBar.From = Vector2.new(barX, botPos.Y)
+                                c.HealthBar.To = Vector2.new(barX, botPos.Y + (topPos.Y - botPos.Y) * healthPct)
+                                c.HealthBar.Color = Color3.fromRGB(255 - (healthPct * 255), healthPct * 255, 0)
+                            else
+                                c.HealthBar.Visible = false
+                                c.HealthBG.Visible = false
+                            end
+
+                            -- Name
+                            if ESP.Names then
+                                c.NameText.Visible = true
+                                c.NameText.Text = p.Name
+                                c.NameText.Position = Vector2.new(centerX, topPos.Y - 18)
+                            else
+                                c.NameText.Visible = false
+                            end
+
+                            -- Distance
+                            if ESP.Distances then
+                                c.DistText.Visible = true
+                                c.DistText.Text = string.format("[%.0fm]", dist)
+                                c.DistText.Position = Vector2.new(centerX, botPos.Y + 4)
+                            else
+                                c.DistText.Visible = false
+                            end
+                        else
+                            for _, d in pairs(c) do d.Visible = false end
+                        end
+                    else
+                        removeESP(p)
+                    end
+                else
+                    removeESP(p)
+                end
+            end
+        end
+    else
+        clearAllESP()
+    end
+
+    -- Aimbot Lock
+    if Aimbot.Enabled and Aimbot.Locking then
+        local targetPart = getClosestPlayer()
+        if targetPart then
+            local currentCF = Camera.CFrame
+            local targetCF = CFrame.new(currentCF.Position, targetPart.Position)
+            Camera.CFrame = currentCF:Lerp(targetCF, Aimbot.Smoothness)
+        end
+    end
+end))
+
+function Hub.Stop()
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    clearAllESP()
+    pcall(function() UI:Destroy() end)
+end
