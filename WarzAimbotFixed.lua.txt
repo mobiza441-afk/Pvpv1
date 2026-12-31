@@ -1,0 +1,243 @@
+-- Warz Aim & ESP Hub (Fixed Aim-Lock & FOV Circle + WallCheck)
+if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
+local Hub = { Running = true, Flags = {}, Conns = {} }
+getgenv().TwoK = Hub
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+Hub.Flags.ESPBox = false
+Hub.Flags.ESPHealth = false
+Hub.Flags.ESPName = false
+Hub.Flags.ESPDistance = false
+Hub.Flags.MaxDist = 1500
+
+Hub.Flags.AimLock = false
+Hub.Flags.AimAssist = false
+Hub.Flags.AimPart = "Head"
+Hub.Flags.AimFov = 180
+Hub.Flags.ShowFov = true
+Hub.Flags.Smoothness = 6
+Hub.Flags.WallCheck = true
+
+local ESPDrawings = {}
+
+-- FOV Circle Drawing
+local fovCircle = Drawing.new("Circle")
+fovCircle.Visible = false
+fovCircle.Color = Color3.fromRGB(255, 255, 255)
+fovCircle.Thickness = 1.5
+fovCircle.NumSides = 64
+fovCircle.Filled = false
+table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
+    if not Hub.Running then
+        pcall(function() fovCircle:Remove() end)
+        return
+    end
+    fovCircle.Visible = Hub.Flags.ShowFov and (Hub.Flags.AimLock or Hub.Flags.AimAssist)
+    fovCircle.Radius = Hub.Flags.AimFov
+    fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+end))
+
+local function createESP(player)
+    if player == LocalPlayer then return end
+    local drawings = {}
+
+    drawings.Box = Drawing.new("Square")
+    drawings.Box.Visible = false
+    drawings.Box.Color = Color3.fromRGB(0, 255, 255)
+    drawings.Box.Thickness = 1.5
+    drawings.Box.Filled = false
+
+    drawings.HealthBar = Drawing.new("Line")
+    drawings.HealthBar.Visible = false
+    drawings.HealthBar.Color = Color3.fromRGB(0, 255, 0)
+    drawings.HealthBar.Thickness = 2
+
+    drawings.Name = Drawing.new("Text")
+    drawings.Name.Visible = false
+    drawings.Name.Color = Color3.fromRGB(255, 255, 0)
+    drawings.Name.Size = 14
+    drawings.Name.Center = true
+    drawings.Name.Outline = true
+
+    drawings.Distance = Drawing.new("Text")
+    drawings.Distance.Visible = false
+    drawings.Distance.Color = Color3.fromRGB(255, 100, 255)
+    drawings.Distance.Size = 13
+    drawings.Distance.Center = true
+    drawings.Distance.Outline = true
+
+    ESPDrawings[player] = drawings
+
+    local conn
+    conn = RunService.RenderStepped:Connect(function()
+        if not Hub.Running then
+            for _, d in pairs(drawings) do pcall(function() d.Visible = false; d:Remove() end) end
+            if conn then conn:Disconnect() end
+            return
+        end
+
+        local character = player.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+
+        if character and humanoid and rootPart and humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(rootPart.Position)
+            local dist = (Camera.CFrame.Position - rootPart.Position).Magnitude
+
+            if onScreen and dist <= Hub.Flags.MaxDist then
+                local head = character:FindFirstChild("Head")
+                local topPos = head and Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)) or pos
+                local bottomPos = Camera:WorldToViewportPoint(rootPart.Position - Vector3.new(0, 3, 0))
+                local height = math.abs(topPos.Y - bottomPos.Y)
+                local width = height / 2
+
+                if Hub.Flags.ESPBox then
+                    drawings.Box.Visible = true
+                    drawings.Box.Size = Vector2.new(width, height)
+                    drawings.Box.Position = Vector2.new(pos.X - width / 2, topPos.Y)
+                else
+                    drawings.Box.Visible = false
+                end
+
+                if Hub.Flags.ESPHealth then
+                    local healthPercent = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+                    drawings.HealthBar.Visible = true
+                    drawings.HealthBar.From = Vector2.new(pos.X - width / 2 - 6, topPos.Y + height)
+                    drawings.HealthBar.To = Vector2.new(pos.X - width / 2 - 6, topPos.Y + (height * (1 - healthPercent)))
+                    drawings.HealthBar.Color = Color3.fromRGB(255 * (1 - healthPercent), 255 * healthPercent, 0)
+                else
+                    drawings.HealthBar.Visible = false
+                end
+
+                if Hub.Flags.ESPName then
+                    drawings.Name.Visible = true
+                    drawings.Name.Text = player.Name
+                    drawings.Name.Position = Vector2.new(pos.X, topPos.Y - 18)
+                else
+                    drawings.Name.Visible = false
+                end
+
+                if Hub.Flags.ESPDistance then
+                    drawings.Distance.Visible = true
+                    drawings.Distance.Text = math.floor(dist) .. "m"
+                    drawings.Distance.Position = Vector2.new(pos.X, topPos.Y + height + 2)
+                else
+                    drawings.Distance.Visible = false
+                end
+            else
+                for _, d in pairs(drawings) do d.Visible = false end
+            end
+        else
+            for _, d in pairs(drawings) do d.Visible = false end
+        end
+    end)
+    table.insert(Hub.Conns, conn)
+end
+
+for _, p in ipairs(Players:GetPlayers()) do
+    createESP(p)
+end
+table.insert(Hub.Conns, Players.PlayerAdded:Connect(createESP))
+table.insert(Hub.Conns, Players.PlayerRemoving:Connect(function(p)
+    if ESPDrawings[p] then
+        for _, d in pairs(ESPDrawings[p]) do pcall(function() d:Remove() end) end
+        ESPDrawings[p] = nil
+    end
+end))
+
+local function isVisible(targetPart, character)
+    if not Hub.Flags.WallCheck then return true end
+    local origin = Camera.CFrame.Position
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = RaycastParams.FilterType.Exclude
+    local filterList = {LocalPlayer.Character}
+    if LocalPlayer.Character then
+        table.insert(filterList, LocalPlayer.Character)
+    end
+    table.insert(filterList, character)
+    raycastParams.FilterDescendantsInstances = filterList
+    raycastParams.IgnoreWater = true
+
+    local result = Workspace:Raycast(origin, targetPart.Position - origin, raycastParams)
+    return result == nil
+end
+
+local function getClosestTarget()
+    local closestTarget = nil
+    local shortestDist = math.huge
+    local mousePos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local humanoid = p.Character:FindFirstChildOfClass("Humanoid")
+            local targetPart = p.Character:FindFirstChild(Hub.Flags.AimPart) or p.Character:FindFirstChild("Head")
+            if humanoid and humanoid.Health > 0 and targetPart then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                if onScreen and isVisible(targetPart, p.Character) then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                    if dist <= Hub.Flags.AimFov and dist < shortestDist then
+                        shortestDist = dist
+                        closestTarget = targetPart
+                    end
+                end
+            end
+        end
+    end
+    return closestTarget
+end
+
+table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
+    if not (Hub.Flags.AimLock or Hub.Flags.AimAssist) then return end
+    local target = getClosestTarget()
+    if target then
+        local currentCamCF = Camera.CFrame
+        local targetCF = CFrame.lookAt(currentCamCF.Position, target.Position)
+        if Hub.Flags.AimLock then
+            Camera.CFrame = targetCF
+        elseif Hub.Flags.AimAssist then
+            Camera.CFrame = currentCamCF:Lerp(targetCF, 1 / math.max(Hub.Flags.Smoothness, 1))
+        end
+    end
+end))
+
+local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+Hub.UI = UI
+
+function Hub.Stop()
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() fovCircle:Remove() end)
+    for _, drawings in pairs(ESPDrawings) do
+        for _, d in pairs(drawings) do pcall(function() d:Remove() end) end
+    end
+    pcall(function() UI:Destroy() end)
+end
+
+UI:SetTitle("2K | Warz ไออ้วนZ (Fixed Aim Pro)")
+
+local TabESP = UI:Tab("ระบบ ESP")
+local SecESP = TabESP:Section("ตั้งค่าการมองเห็น")
+SecESP:Toggle({ Name = "กรอบเป้าหมาย (Box)", Default = false, Callback = function(v) Hub.Flags.ESPBox = v end })
+SecESP:Toggle({ Name = "หลอดเลือด (Health)", Default = false, Callback = function(v) Hub.Flags.ESPHealth = v end })
+SecESP:Toggle({ Name = "แสดงชื่อ (Name)", Default = false, Callback = function(v) Hub.Flags.ESPName = v end })
+SecESP:Toggle({ Name = "แสดงระยะ (Distance)", Default = false, Callback = function(v) Hub.Flags.ESPDistance = v end })
+SecESP:Slider({ Name = "ระยะสูงสุด ESP", Min = 100, Max = 3000, Step = 50, Default = 1500, Callback = function(v) Hub.Flags.MaxDist = v end })
+
+local TabAim = UI:Tab("ระบบ Aimbot")
+local SecAim = TabAim:Section("ล็อกเป้า / ช่วยเล็งอัจฉริยะ")
+SecAim:Toggle({ Name = "ล็อกเป้าทันที (Aim-Lock)", Default = false, Callback = function(v) Hub.Flags.AimLock = v end })
+SecAim:Toggle({ Name = "ช่วยเล็งนุ่มนวล (Aim-Assist)", Default = false, Callback = function(v) Hub.Flags.AimAssist = v end })
+SecAim:Toggle({ Name = "แสดงวงกลม FOV", Default = true, Callback = function(v) Hub.Flags.ShowFov = v end })
+SecAim:Toggle({ Name = "เช็คสิ่งกีดขวาง (WallCheck)", Default = true, Callback = function(v) Hub.Flags.WallCheck = v end })
+SecAim:Dropdown({ Name = "เป้าหมายล็อก", Options = {"Head", "HumanoidRootPart"}, Default = "Head", Callback = function(v) Hub.Flags.AimPart = v end })
+SecAim:Slider({ Name = "ขนาดวง FOV", Min = 50, Max = 600, Step = 10, Default = 180, Callback = function(v) Hub.Flags.AimFov = v end })
+SecAim:Slider({ Name = "ความหน่วง (Aim-Assist)", Min = 1, Max = 20, Step = 1, Default = 6, Callback = function(v) Hub.Flags.Smoothness = v end })
+
+UI:AddSettingsTab()
+UI:Toggle(true)
+print("2K Hub fixed aim pro loaded successfully!")
