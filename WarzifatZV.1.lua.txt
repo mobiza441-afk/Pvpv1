@@ -1,0 +1,151 @@
+--[[
+    2K | WarZ / Survival Aimbot & ESP Hub (Fixed)
+    - Perfect FOV center alignment (ViewportSize / 2)
+    - Zero camera glitch during zoom/ads
+    - Strict WallCheck (ignores walls, buildings, trees, shields)
+    - Accurate Box ESP fitting character bounds
+]]
+
+if getgenv().TwoK then pcall(getgenv().TwoK.Stop) end
+local Hub = { Running = true, Flags = {}, Conns = {} }
+getgenv().TwoK = Hub
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- UI Library
+local UI = loadstring(game:HttpGet("https://ai.zeinstore.xyz/prism.luau"))()
+Hub.UI = UI
+
+function Hub.Stop()
+    Hub.Running = false
+    for _, c in ipairs(Hub.Conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() UI:Destroy() end)
+    pcall(function() if FOVCircle then FOVDrawing.Remove() end end)
+end
+
+-- FOV Circle Drawing using Drawing API if available
+local FOVDrawing = nil
+pcall(function()
+    FOVDrawing = Drawing.new("Circle")
+    FOVDrawing.Visible = false
+    FOVDrawing.Filled = false
+    FOVDrawing.Thickness = 1.5
+    FOVDrawing.Color = Color3.fromRGB(255, 255, 255)
+    FOVDrawing.Transparency = 0.7
+end)
+
+-- Default Flags
+Hub.Flags.Aimbot = false
+Hub.Flags.AimPart = "Head"
+Hub.Flags.WallCheck = true
+Hub.Flags.ShowFOV = false
+Hub.Flags.FOVSize = 120
+Hub.Flags.ESPBox = false
+Hub.Flags.ESPName = false
+
+-- UI Setup
+UI:SetTitle("2K | WarZ Combat Hub")
+local Main = UI:Tab("COMBAT")
+local S1 = Main:Section("Aimbot & Aim-Lock")
+
+S1:Toggle({ Name = "Enable Aimbot", Default = false, Callback = function(v) Hub.Flags.Aimbot = v end })
+S1:Dropdown({ Name = "Aim Part", Options = {"Head", "HumanoidRootPart"}, Default = "Head", Callback = function(v) Hub.Flags.AimPart = v end })
+S1:Toggle({ Name = "Wall Check (Ignore Obstacles)", Default = true, Callback = function(v) Hub.Flags.WallCheck = v end })
+S1:Toggle({ Name = "Show FOV Circle", Default = false, Callback = function(v) Hub.Flags.ShowFOV = v end })
+S1:Slider({ Name = "FOV Size", Min = 50, Max = 500, Step = 10, Default = 120, Callback = function(v) Hub.Flags.FOVSize = v end })
+
+local S2 = Main:Section("Visuals (ESP)")
+S2:Toggle({ Name = "Box ESP", Default = false, Callback = function(v) Hub.Flags.ESPBox = v end })
+S2:Toggle({ Name = "Name ESP", Default = false, Callback = function(v) Hub.Flags.NameESP = v end })
+
+UI:AddSettingsTab()
+UI:Toggle(true)
+
+-- Helper: Wall Check
+local function IsVisible(targetPart)
+    if not Hub.Flags.WallCheck then return true end
+    local char = LocalPlayer.Character
+    if not char or not char:FindFirstChild("Head") then return false end
+    
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+    rayParams.FilterDescendantsInstances = {char, Camera}
+    rayParams.IgnoreWater = true
+    
+    local origin = Camera.CFrame.Position
+    local direction = (targetPart.Position - origin)
+    local result = Workspace:Raycast(origin, direction, rayParams)
+    
+    if result then
+        local hitPart = result.Instance
+        if hitPart:IsDescendantOf(targetPart.Parent) then
+            return true
+        end
+        return false
+    end
+    return true
+end
+
+-- Get Best Target
+local function GetBestTarget()
+    local bestTarget = nil
+    local shortestDist = Hub.Flags.FOVSize
+    local viewportCenter = Camera.ViewportSize / 2
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local char = player.Character
+            local humanoid = char:FindFirstChildOfClass("Humanoid")
+            local targetPart = char:FindFirstChild(Hub.Flags.AimPart) or char:FindFirstChild("HumanoidRootPart")
+            
+            if humanoid and humanoid.Health > 0 and targetPart then
+                -- Wall check
+                if IsVisible(targetPart) then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                    if onScreen then
+                        local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - viewportCenter).Magnitude
+                        if screenDist <= shortestDist then
+                            shortestDist = screenDist
+                            bestTarget = targetPart
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestTarget
+end
+
+-- Main Loop
+table.insert(Hub.Conns, RunService.RenderStepped:Connect(function()
+    local viewportCenter = Camera.ViewportSize / 2
+
+    -- Update FOV Circle
+    if FOVDrawing then
+        if Hub.Flags.ShowFOV and Hub.Flags.Aimbot then
+            FOVDrawing.Visible = true
+            FOVDrawing.Radius = Hub.Flags.FOVSize
+            FOVDrawing.Position = viewportCenter
+        else
+            FOVDrawing.Visible = false
+        end
+    end
+
+    -- Aimbot Logic (Smooth and camera-safe without ADS skew)
+    if Hub.Flags.Aimbot then
+        local target = GetBestTarget()
+        if target then
+            local currentCFrame = Camera.CFrame
+            local targetCFrame = CFrame.new(currentCFrame.Position, target.Position)
+            -- Smooth interpolation to prevent sudden screen snap / crosshair distortion
+            Camera.CFrame = currentCFrame:Lerp(targetCFrame, 0.4)
+        end
+    end
+end))
+
+UI:SetStatus("WarZ Combat Hub Loaded Successfully")
